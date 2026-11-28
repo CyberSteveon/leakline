@@ -2,16 +2,14 @@
 
 ## Purpose and scope
 
-This document defines the scan contract for Leakline before scanner implementation
-begins. It is intentionally designed for the current Tauri v2, Rust, and React
-application—not as a separate service or a new platform.
+This document defines the intended scan contract for the Tauri v2, Rust, and
+React application. It includes requirements that are not implemented yet; it is
+not a completion report. See [the roadmap](roadmap.md) for current gaps and order
+of work.
 
-Today, `src-tauri/src/lib.rs` contains the application setup, an `app_info`
-command, and a `scan_directory` command. The latter recursively returns paths
-whose extension or name matches an allowlist. It does not inspect contents or
-produce findings. The React application currently calls only `app_info`.
-
-The implementation should evolve that prototype into this local flow:
+The backend now has separate command, discovery, policy, model, native-rule,
+adapter, and scan-manager modules. React starts scans and displays progress,
+findings, issues, and coverage through Tauri IPC. The intended flow remains:
 
 ```text
 validated target
@@ -30,28 +28,50 @@ future scanners without rewriting the orchestration layer.
 
 ## Architectural shape
 
-Keep `main.rs` as the thin binary entry point. As the current `lib.rs` grows,
-split it into small modules under `src-tauri/src/`:
+Keep `main.rs` and `lib.rs` thin. The existing layout under `src-tauri/src/` is:
 
 ```text
 lib.rs                 Tauri builder, managed ScanManager, command registration
-scan/
-  mod.rs               scan orchestration and public scan types
-  model.rs             findings, issues, progress, result DTOs
+commands.rs            Tauri IPC and event adapter
+dependencies.rs        external scanner installation and availability
+scanner/
+  mod.rs               scanner module declarations
+  models.rs            findings, issues, progress, result DTOs
   target.rs            target validation and path-safe display helpers
   discovery.rs         WalkDir traversal, selection, exclusions, coverage data
   limits.rs            explicit default resource limits
+  policy.rs            file extension and filename allowlist
   native.rs            native scanner and custom-rule registry
-  external/
-    mod.rs             shared safe-process adapter support
-    gitleaks.rs        Gitleaks adapter and JSON normalization
-    semgrep.rs         Semgrep adapter and JSON normalization
+  gitleaks.rs           Gitleaks adapter and JSON normalization
+  semgrep.rs            Semgrep adapter and JSON normalization
+  report.rs             safe external scanner issues
   manager.rs           in-memory jobs, cancellation, result lifetime
 ```
 
-This is an organizational target, not a requirement to create every file before
-there is code for it. The existing allowlist should move from `lib.rs` to
-`discovery.rs`; its behavior should be covered by tests before it is changed.
+### Native-first, reusable core
+
+Leakline should provide useful native secret detection without external scanners.
+Gitleaks and Semgrep are optional adapters; broader Semgrep-style code analysis
+is deferred while the native secret scanner matures. This direction does not
+remove the existing integrations or claim equivalent detection coverage.
+
+The target boundary keeps scanning, policy, models, cancellation, and progress
+independent of Tauri and React. The current manager still takes a Tauri AppHandle
+and resolves installed tools itself. Move that application-specific work to the
+command/application layer before reusing the engine in another host. Use explicit
+inputs and the existing observer interface; do not introduce a plugin framework
+or split into new crates until a concrete consumer needs it.
+
+This permits future use in a CLI or a broader software stack. No CLI, service,
+account system, billing, or license enforcement is authorized by this direction.
+AI may assist development and fixture generation; runtime detection stays local
+and deterministic. Accuracy claims require independently reviewed evaluation.
+
+Future commercial distribution remains an option, not a current release promise.
+Track licenses and notices for dependencies, scanner binaries, and rule sets
+separately, including exact versions and provenance. Review redistribution and
+service-use rights before shipping. A public project license remains undecided;
+this document grants no additional reuse rights.
 
 `ScanManager` is Tauri managed state. It owns active scan handles and completed
 results in memory for the lifetime of the app, keyed by a monotonic `u64` scan

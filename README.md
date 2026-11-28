@@ -6,17 +6,21 @@ Built with Tauri v2, Rust, and React.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for code conventions, formatting commands, and validation checks.
 
+The direction is a native-first scanner with a reusable Rust core and optional
+external integrations. See [the roadmap](docs/roadmap.md) for the plan, including
+future reuse in a broader software stack and preparation for possible commercial
+distribution. The project license remains undecided.
+
 PowerShell scripts and configuration files can be scanned as ordinary local files. Leakline does not connect to or audit AD, SCCM, or SAP systems. Native checks are heuristics: review findings and scan coverage rather than treating a scan with no findings as proof that a repository is secure.
 
 ---
 
 ## Features
 
-- **Secrets detection** via Gitleaks integration
-- **Static analysis** via Semgrep integration
+- **Optional scanner adapters** for Gitleaks and Semgrep; integration hardening remains in progress
 - **Native secret checks** for private key markers, AWS access key patterns, and generic secret assignments
 - **Dynamic Dependency Management** — one-click download/uninstall for third-party scanners (Gitleaks & Semgrep) directly from the UI
-- **File system scanning** with allowlist-based filtering and memory-safe chunking
+- **File system scanning** with allowlist-based filtering, bounded native reads, and coverage reporting
 - **Severity classification** — Minimal, Low, Medium, High, Critical
 - **Sleek Security Dashboard** — Dark-themed React UI with real-time scan progress and native OS folder selection
 - Fully local — no cloud dependency, no telemetry
@@ -41,7 +45,9 @@ To build and run Leakline from source, you will need:
 - [Rust](https://www.rust-lang.org/tools/install)
 - [Node.js](https://nodejs.org/)
 
-*(Note: Gitleaks and Semgrep are **not** required to be on your system PATH. Leakline features an internal dependency manager that will securely download them to your local app data directory.)*
+Gitleaks and Semgrep are optional. The current dependency manager uses the local
+app data directory, but installation and executable validation are unfinished.
+An installed indicator alone does not establish that an external scanner works.
 
 ---
 
@@ -104,14 +110,10 @@ leakline/
 
 ## Status
 
-Roadmap Completed!
-
-- [x] Phase 0 — Project scaffolding
-- [x] Phase 1 — Core types and Tauri command setup
-- [x] Phase 2 — File scanning engine (walkdir)
-- [x] Phase 3 — Pattern-based vulnerability detection
-- [x] Phase 4 — Gitleaks and Semgrep integration
-- [x] Phase 5 — Frontend UI and results display
+Experimental and under active development. The core scan flow exists, but native
+detection quality, file safety, external scanner reliability, desktop packaging,
+and UI testing still need work. See [the ordered roadmap](docs/roadmap.md) for
+the next steps and completion criteria.
 
 ---
 
