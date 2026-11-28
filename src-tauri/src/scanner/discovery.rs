@@ -34,6 +34,19 @@ pub fn discover(
     let mut walker = WalkDir::new(root).follow_links(false).into_iter();
 
     while let Some(entry_result) = walker.next() {
+        if outcome.issues.len() >= limits.max_issues {
+            outcome.coverage.resource_limit_reached = true;
+            push_issue(
+                &mut outcome.issues,
+                &mut issue_sequence,
+                IssueStage::Discovery,
+                "issue_limit",
+                IssueSeverity::Error,
+                "Discovery stopped at the issue limit; coverage is incomplete.",
+                None,
+            );
+            break;
+        }
         if cancellation.load(Ordering::Relaxed) {
             outcome.cancelled = true;
             break;

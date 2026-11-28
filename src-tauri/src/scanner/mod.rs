@@ -5,6 +5,7 @@ pub mod manager;
 pub mod models;
 pub mod native;
 pub mod policy;
+mod reader;
 mod report;
 pub mod semgrep;
 pub mod target;

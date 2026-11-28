@@ -4,7 +4,6 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
-use tauri::Manager;
 
 use super::discovery;
 use super::limits::ScanLimits;
@@ -15,6 +14,14 @@ use super::models::{
 };
 use super::native::{NativeScanner, RuleFile};
 use super::target::{validate_target, ValidatedTarget};
+
+/// Optional scanner locations supplied by the application, never resolved by the core.
+#[derive(Default)]
+pub struct ExternalScanners {
+    pub gitleaks: Option<PathBuf>,
+    pub semgrep: Option<PathBuf>,
+    pub issues: Vec<ScanIssue>,
+}
 
 pub trait ScanObserver: Send + Sync {
     fn progress(&self, progress: ScanProgress);
@@ -86,6 +93,16 @@ impl ScanManager {
         let target = validate_target(&request.target_path)?;
         let mut state = self.inner.lock().expect("scan manager lock poisoned");
 
+        if state.active_scans.len() >= self.limits.max_active_scans
+            || state.completed_scans.len() + state.active_scans.len()
+                >= self.limits.max_retained_scans
+        {
+            return Err(ScanCommandError::new(
+                "scan_capacity",
+                "Scan capacity reached. Finish active scans or dismiss retained results.",
+            ));
+        }
+
         if state.active_targets.contains(&target.canonical_path) {
             return Err(ScanCommandError::new(
                 "scan_already_running",
@@ -114,7 +131,7 @@ impl ScanManager {
         &self,
         handle: ScanHandle,
         observer: &dyn ScanObserver,
-        app: Option<tauri::AppHandle>,
+        external: Option<ExternalScanners>,
     ) {
         let scan_id = handle.started.scan_id;
         let started_at = now_rfc3339();
@@ -171,6 +188,18 @@ impl ScanManager {
         let mut limit_reached = false;
 
         for file in &outcome.files {
+            if findings.len() >= self.limits.max_findings
+                || outcome.issues.len() >= self.limits.max_issues
+            {
+                limit_reached = true;
+                outcome.coverage.resource_limit_reached = true;
+                outcome.issues.push(native_issue(
+                    "result_limit",
+                    "Scanning stopped at the result limit; coverage is incomplete.",
+                    &file.relative_path,
+                ));
+                break;
+            }
             if handle.cancellation.load(Ordering::Relaxed) {
                 break;
             }
@@ -190,7 +219,13 @@ impl ScanManager {
             }
             let cap = remaining.min(self.limits.max_file_size_bytes);
             let mut bytes = Vec::new();
-            let read = std::fs::File::open(&file.absolute_path)
+            let read = file
+                .absolute_path
+                .strip_prefix(&handle.target.canonical_path)
+                .map_err(|_| {
+                    std::io::Error::new(std::io::ErrorKind::InvalidInput, "File outside root")
+                })
+                .and_then(|relative| super::reader::open_file(&handle.target.root, relative))
                 .and_then(|input| input.take(cap.saturating_add(1)).read_to_end(&mut bytes));
             total_bytes_read += bytes.len() as u64;
             if bytes.len() as u64 > cap {
@@ -222,8 +257,24 @@ impl ScanManager {
             };
             let rule_file = RuleFile::new(&file.relative_path, content);
             let native_outcome = native_scanner.scan_file(&rule_file, &mut next_finding_id);
-            findings.extend(native_outcome.findings);
-            outcome.issues.extend(native_outcome.issues);
+            let finding_capacity = self.limits.max_findings.saturating_sub(findings.len());
+            let issue_capacity = self.limits.max_issues.saturating_sub(outcome.issues.len());
+            let truncated = native_outcome.findings.len() > finding_capacity
+                || native_outcome.issues.len() > issue_capacity;
+            findings.extend(native_outcome.findings.into_iter().take(finding_capacity));
+            outcome
+                .issues
+                .extend(native_outcome.issues.into_iter().take(issue_capacity));
+            if truncated {
+                limit_reached = true;
+                outcome.coverage.resource_limit_reached = true;
+                outcome.issues.push(native_issue(
+                    "result_limit",
+                    "File evaluation exceeded the result limit; findings are incomplete.",
+                    &file.relative_path,
+                ));
+                break;
+            }
             processed_files += 1;
 
             if processed_files == 1 || processed_files % 100 == 0 {
@@ -249,6 +300,7 @@ impl ScanManager {
             || outcome.coverage.skipped_oversized > 0
             || outcome.coverage.traversal_errors > 0
             || outcome.coverage.candidate_limit_reached
+            || outcome.coverage.resource_limit_reached
         {
             ScanStatus::Partial
         } else if native_issue_count > 0 {
@@ -264,31 +316,14 @@ impl ScanManager {
             duration_ms: native_started.elapsed().as_millis(),
         });
 
-        let dependencies = app.as_ref().and_then(|app| {
-            match (
-                crate::dependencies::get_status(app),
-                app.path().app_data_dir(),
-            ) {
-                (Ok(status), Ok(dir)) => Some((dir, status)),
-                _ => {
-                    outcome.issues.push(ScanIssue {
-                        issue_id: "dependency-status".into(),
-                        code: "dependency_status_unavailable".into(),
-                        message: "Could not determine which optional scanners are available."
-                            .into(),
-                        stage: IssueStage::Result,
-                        severity: IssueSeverity::Error,
-                        relative_path: None,
-                        scanner_id: None,
-                    });
-                    None
-                }
-            }
-        });
-        if let Some((app_data_dir, dep_status)) = dependencies {
+        if let Some(external) = external {
+            outcome.issues.extend(external.issues);
             let target_path = std::path::Path::new(&handle.target.canonical_path);
 
-            if dep_status.gitleaks_installed && !handle.cancellation.load(Ordering::Relaxed) {
+            if let Some(gitleaks_bin) = external
+                .gitleaks
+                .filter(|_| !handle.cancellation.load(Ordering::Relaxed))
+            {
                 observer.progress(progress_for(
                     scan_id,
                     ScanPhase::ScanningGitleaks,
@@ -297,11 +332,6 @@ impl ScanManager {
                     outcome.issues.len() as u64,
                     findings.len() as u64,
                 ));
-                let gitleaks_bin = app_data_dir.join(if cfg!(windows) {
-                    "gitleaks.exe"
-                } else {
-                    "gitleaks"
-                });
                 let start_time = Instant::now();
                 let (gitleaks_findings, gitleaks_issues) =
                     crate::scanner::gitleaks::run_gitleaks(target_path, &gitleaks_bin);
@@ -330,7 +360,10 @@ impl ScanManager {
                 });
             }
 
-            if dep_status.semgrep_installed && !handle.cancellation.load(Ordering::Relaxed) {
+            if let Some(semgrep_bin) = external
+                .semgrep
+                .filter(|_| !handle.cancellation.load(Ordering::Relaxed))
+            {
                 observer.progress(progress_for(
                     scan_id,
                     ScanPhase::ScanningSemgrep,
@@ -339,11 +372,6 @@ impl ScanManager {
                     outcome.issues.len() as u64,
                     findings.len() as u64,
                 ));
-                let semgrep_bin = app_data_dir.join(if cfg!(windows) {
-                    "semgrep.exe"
-                } else {
-                    "semgrep"
-                });
                 let start_time = Instant::now();
                 let (semgrep_findings, semgrep_issues) =
                     crate::scanner::semgrep::run_semgrep(target_path, &semgrep_bin);
@@ -752,5 +780,46 @@ mod tests {
 
         manager.dismiss(scan_id).unwrap();
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn finding_limit_produces_partial_results() {
+        let root = tempfile::tempdir().unwrap();
+        fs::write(root.path().join("config.env"), "password=one\npassword=two").unwrap();
+        let manager = ScanManager::new(ScanLimits {
+            max_findings: 1,
+            ..ScanLimits::default()
+        });
+        let result = scan_repo(&manager, root.path());
+        assert_eq!(result.findings.len(), 1);
+        assert_eq!(result.status, ScanStatus::Partial);
+        assert!(result.coverage.resource_limit_reached);
+        assert!(result
+            .issues
+            .iter()
+            .any(|issue| issue.code == "result_limit"));
+    }
+
+    #[test]
+    fn retained_results_must_be_dismissed_before_capacity_is_reused() {
+        let root = tempfile::tempdir().unwrap();
+        let manager = ScanManager::new(ScanLimits {
+            max_retained_scans: 1,
+            ..ScanLimits::default()
+        });
+        let result = scan_repo(&manager, root.path());
+        let request = ScanRequest {
+            target_path: root.path().display().to_string(),
+            scanner_ids: None,
+            include_paths: None,
+            exclude_paths: None,
+        };
+        assert_eq!(
+            manager.start(request.clone()).unwrap_err().code,
+            "scan_capacity"
+        );
+        manager.dismiss(result.scan_id).unwrap();
+        let handle = manager.start(request).unwrap();
+        manager.run(handle, &NoopScanObserver, None);
     }
 }
