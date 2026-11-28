@@ -47,7 +47,7 @@ def inventory():
     metadata = json.loads(subprocess.check_output([
         "cargo", "metadata", "--locked", "--format-version", "1",
         "--manifest-path", str(ROOT / "src-tauri/Cargo.toml"),
-    ], cwd=ROOT, text=True))
+    ], cwd=ROOT))  # JSON bytes are UTF-8; never use Windows' locale encoding.
     packages = []
     for package in metadata["packages"]:
         if package["id"] in metadata["workspace_members"]:
@@ -62,7 +62,7 @@ def inventory():
             "installed": True,
             "notices": notice_files(Path(package["manifest_path"]).parent, package["license_file"]),
         })
-    lock = json.loads((ROOT / "package-lock.json").read_text())
+    lock = json.loads((ROOT / "package-lock.json").read_bytes())
     for path, package in lock["packages"].items():
         if not path:
             continue
