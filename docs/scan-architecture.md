@@ -1,5 +1,12 @@
 # Leakline scan architecture
 
+> Native-only preview update: Gitleaks and Semgrep execution, executable probes,
+> and downloads are disabled by product decision. Native scanning is available
+> without them. Adapter sections below describe future requirements, not shipped
+> capabilities. Rule evaluation now uses a bounded `RuleMatches` collector with
+> cancellation checkpoints; it does not build unbounded match vectors.
+
+
 ## Purpose and scope
 
 This document defines the intended scan contract for the Tauri v2, Rust, and

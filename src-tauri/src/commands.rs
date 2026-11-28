@@ -1,7 +1,7 @@
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, State};
 
 use crate::dependencies::{get_status, install, DependencyStatus};
-use crate::scanner::manager::{ExternalScanners, ScanManager, ScanObserver};
+use crate::scanner::manager::{ScanManager, ScanObserver};
 use crate::scanner::models::{
     CancelAcknowledged, ScanCommandError, ScanCompleted, ScanProgress, ScanRequest, ScanResult,
     ScanStarted,
@@ -42,38 +42,7 @@ pub fn start_scan(
     let observer = TauriScanObserver { app: app.clone() };
 
     tauri::async_runtime::spawn_blocking(move || {
-        let external = match (get_status(&app), app.path().app_data_dir()) {
-            (Ok(status), Ok(directory)) => ExternalScanners {
-                gitleaks: status.gitleaks_installed.then(|| {
-                    directory.join(if cfg!(windows) {
-                        "gitleaks.exe"
-                    } else {
-                        "gitleaks"
-                    })
-                }),
-                semgrep: status.semgrep_installed.then(|| {
-                    directory.join(if cfg!(windows) {
-                        "semgrep.exe"
-                    } else {
-                        "semgrep"
-                    })
-                }),
-                issues: Vec::new(),
-            },
-            _ => ExternalScanners {
-                issues: vec![crate::scanner::models::ScanIssue {
-                    issue_id: "dependency-status".into(),
-                    stage: crate::scanner::models::IssueStage::Result,
-                    code: "dependency_status_unavailable".into(),
-                    severity: crate::scanner::models::IssueSeverity::Error,
-                    message: "Could not determine which optional scanners are available.".into(),
-                    relative_path: None,
-                    scanner_id: None,
-                }],
-                ..Default::default()
-            },
-        };
-        manager.run(handle, &observer, Some(external));
+        manager.run(handle, &observer, None);
     });
 
     Ok(started)

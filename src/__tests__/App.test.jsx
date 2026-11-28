@@ -79,6 +79,14 @@ async function start() {
   )
 }
 describe('scan lifecycle', () => {
+  it('does not offer or probe external scanners in the native-only preview', () => {
+    render(<App />)
+    expect(
+      screen.getByText(/execution and installation are disabled/),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Install Missing' })).toBeNull()
+    expect(invoke).not.toHaveBeenCalled()
+  })
   it('renders an authoritative completed report and releases its backend copy', async () => {
     await start()
     expect(await screen.findByRole('status')).toHaveTextContent(

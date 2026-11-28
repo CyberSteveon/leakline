@@ -795,6 +795,39 @@ mod tests {
     }
 
     #[test]
+    fn configured_external_binaries_are_never_executed_in_native_preview() {
+        let root = tempfile::tempdir().unwrap();
+        fs::write(root.path().join("config.env"), "password=fixture").unwrap();
+        let manager = ScanManager::default();
+        let handle = manager
+            .start(ScanRequest {
+                target_path: root.path().display().to_string(),
+                scanner_ids: None,
+                include_paths: None,
+                exclude_paths: None,
+            })
+            .unwrap();
+        let id = handle.started.scan_id;
+        manager.run(
+            handle,
+            &NoopScanObserver,
+            Some(super::ExternalScanners {
+                gitleaks: Some(root.path().join("nonexistent-gitleaks")),
+                semgrep: Some(root.path().join("nonexistent-semgrep")),
+                issues: Vec::new(),
+            }),
+        );
+        let result = manager.result(id).unwrap();
+        assert_eq!(result.findings.len(), 1);
+        assert_eq!(result.issues.len(), 2);
+        assert!(result
+            .issues
+            .iter()
+            .all(|issue| issue.code == "adapter_disabled"));
+        assert_eq!(result.status, ScanStatus::Partial);
+    }
+
+    #[test]
     fn finding_limit_produces_partial_results() {
         let root = tempfile::tempdir().unwrap();
         fs::write(root.path().join("config.env"), "password=one\npassword=two").unwrap();

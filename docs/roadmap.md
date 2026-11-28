@@ -18,7 +18,8 @@ be sent to AI services by the application.
 - Directory discovery, VCS exclusions, native read limits, coverage reporting.
 - React scan controls and results with explicit incomplete outcomes.
 - Three basic native heuristics; these are not a mature detection library.
-- External scanner adapters and installation UI with known reliability gaps.
+- External adapter parsers retained for future work; execution and installation
+  disabled for the native-only preview.
 - Cross-platform CI, formatting, lint, and unit tests.
 - Repository ignore improvements committed on `codex/repository-hygiene`.
 
@@ -54,7 +55,8 @@ multiple independently reviewable changes.
    Require benchmark evidence and regression fixtures for each rule change.
    Make only scoped quality claims supported by held-out results.
 6. **Finish the desktop experience and optional adapters.** Replace obsolete UI
-   tests with current scan lifecycle tests. For retained adapters, enforce local
+   tests with current scan lifecycle tests. Adapters are disabled for the first release by product decision. Before
+   re-enabling them, enforce local
    configuration, process timeout/cancellation, bounded output, safe normalization,
    and verified installation. Keep native scanning available without them.
 7. **Prepare a distributable release.** Validate desktop packages on all three
