@@ -2,26 +2,11 @@ import { useState, useEffect, useRef } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { open } from '@tauri-apps/plugin-dialog'
-import {
-  Shield,
-  Settings,
-  Play,
-  Download,
-  CheckCircle,
-  XCircle,
-  FileSearch,
-  StopCircle,
-} from 'lucide-react'
+import { Shield, Settings, Play, FileSearch, StopCircle } from 'lucide-react'
 import { describeOutcome, waitForResult } from './scanOutcome.js'
 import './App.css'
 
 function App() {
-  const [dependencies, setDependencies] = useState({
-    gitleaks_installed: false,
-    semgrep_installed: false,
-  })
-  const [installing, setInstalling] = useState(false)
-  const [uninstalling, setUninstalling] = useState(null)
   const [targetPath, setTargetPath] = useState('')
   const [scanState, setScanState] = useState('idle')
   const [progress, setProgress] = useState(null)
@@ -33,46 +18,10 @@ function App() {
   const busy = ['starting', 'running', 'cancelling'].includes(scanState)
 
   useEffect(() => {
-    refreshDependencies()
     return () => {
       activeSession.current = null
     }
   }, [])
-
-  const refreshDependencies = async () => {
-    try {
-      const status = await invoke('get_dependency_status')
-      setDependencies(status)
-    } catch (error) {
-      console.error('Failed to get dependency status:', error)
-    }
-  }
-
-  const installDependencies = async () => {
-    setInstalling(true)
-    try {
-      await invoke('install_dependency')
-      await refreshDependencies()
-    } catch (error) {
-      console.error('Failed to install dependencies:', error)
-      alert('Failed to install dependencies: ' + error)
-    } finally {
-      setInstalling(false)
-    }
-  }
-
-  const uninstallDependency = async (depId) => {
-    setUninstalling(depId)
-    try {
-      await invoke('uninstall_dependency', { depId })
-      await refreshDependencies()
-    } catch (error) {
-      console.error('Failed to uninstall dependency:', error)
-      alert('Failed to uninstall dependency: ' + error)
-    } finally {
-      setUninstalling(null)
-    }
-  }
 
   const startScan = async () => {
     if (!targetPath || activeSession.current) {
@@ -154,9 +103,6 @@ function App() {
     }
   }
 
-  const dependenciesReady =
-    dependencies.gitleaks_installed && dependencies.semgrep_installed
-
   const handleBrowse = async () => {
     try {
       const selectedPath = await open({
@@ -176,117 +122,15 @@ function App() {
       <div className="panel">
         <div className="panel-header">
           <h2>
-            <Settings size={20} /> Dependencies
+            <Settings size={20} /> Scanner availability
           </h2>
         </div>
 
-        <div className="dependency-status">
-          <p
-            style={{
-              fontSize: '0.85rem',
-              color: 'var(--text-secondary)',
-              marginBottom: '1rem',
-            }}
-          >
-            Dependencies are needed for advanced secrets detection (Gitleaks)
-            and static analysis (Semgrep). The native scanner will function
-            without them.
-          </p>
-          <div className="status-info">
-            <div
-              className={`status-indicator ${dependencies.gitleaks_installed ? 'installed' : 'missing'}`}
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-              }}
-            >
-              <div
-                style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}
-              >
-                {dependencies.gitleaks_installed ? (
-                  <CheckCircle size={16} />
-                ) : (
-                  <XCircle size={16} />
-                )}
-                <span>
-                  Gitleaks{' '}
-                  {dependencies.gitleaks_installed ? 'Installed' : 'Missing'}
-                </span>
-              </div>
-              {dependencies.gitleaks_installed && (
-                <button
-                  className="button"
-                  style={{
-                    padding: '0.2rem 0.5rem',
-                    fontSize: '0.75rem',
-                    borderColor: 'var(--accent-red)',
-                    color: 'var(--accent-red)',
-                    background: 'transparent',
-                  }}
-                  onClick={() => uninstallDependency('gitleaks')}
-                  disabled={uninstalling === 'gitleaks'}
-                >
-                  {uninstalling === 'gitleaks'
-                    ? 'Uninstalling...'
-                    : 'Uninstall'}
-                </button>
-              )}
-            </div>
-            <div
-              className={`status-indicator ${dependencies.semgrep_installed ? 'installed' : 'missing'}`}
-              style={{
-                marginTop: '0.5rem',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-              }}
-            >
-              <div
-                style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}
-              >
-                {dependencies.semgrep_installed ? (
-                  <CheckCircle size={16} />
-                ) : (
-                  <XCircle size={16} />
-                )}
-                <span>
-                  Semgrep{' '}
-                  {dependencies.semgrep_installed ? 'Installed' : 'Missing'}
-                </span>
-              </div>
-              {dependencies.semgrep_installed && (
-                <button
-                  className="button"
-                  style={{
-                    padding: '0.2rem 0.5rem',
-                    fontSize: '0.75rem',
-                    borderColor: 'var(--accent-red)',
-                    color: 'var(--accent-red)',
-                    background: 'transparent',
-                  }}
-                  onClick={() => uninstallDependency('semgrep')}
-                  disabled={uninstalling === 'semgrep'}
-                >
-                  {uninstalling === 'semgrep' ? 'Uninstalling...' : 'Uninstall'}
-                </button>
-              )}
-            </div>
-          </div>
-
-          <button
-            className="button"
-            onClick={installDependencies}
-            disabled={installing || dependenciesReady}
-          >
-            <Download size={16} />
-            {installing
-              ? 'Installing...'
-              : dependenciesReady
-                ? 'Up to Date'
-                : 'Install Missing'}
-          </button>
-        </div>
+        <p>
+          Native scanning is ready. Gitleaks and Semgrep execution and
+          installation are disabled for this release while their safety controls
+          are redesigned. Existing external scanner binaries will not be run.
+        </p>
       </div>
 
       <div className="panel">
