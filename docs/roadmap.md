@@ -64,6 +64,20 @@ multiple independently reviewable changes.
    supply required notices, and choose a deliberate project license. Review
    commercial redistribution/service rights before any commercial offering.
 
+## Implementation progress
+
+- Repository hygiene, compatible desktop baseline, development benchmark harness,
+  native quality improvements, bounded result retention, safe file opens, and
+  bounded/cancellable native rule emission are implemented on focused branches.
+- Current desktop lifecycle tests run in CI. A Windows test cleanup failure caused
+  by an open directory handle was corrected; the follow-up three-platform run passed.
+- Optional adapter execution, probing, and installation are disabled for this
+  preview by product decision. Full adapter hardening is deferred, not complete.
+- Preview package automation and dependency inventory tooling are provided.
+  See [release preparation](release-preparation.md) for commands and open gates.
+- Independent benchmark review, held-out evaluation, full platform/architecture
+  acceptance, notice review, signing, and a project-license decision remain open.
+
 ## Deferred
 
 AD/SCCM/SAP-specific audits, broad language-aware analysis, remote scanning,

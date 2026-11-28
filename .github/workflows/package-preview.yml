@@ -1,0 +1,49 @@
+name: Native preview packages
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/release-preparation]
+permissions:
+  contents: read
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            bundle: app
+          - os: windows-latest
+            bundle: nsis
+          - os: ubuntu-24.04
+            bundle: deb
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev libssl-dev
+      - run: npm ci
+      - run: python scripts/test_dependency_inventory.py
+      - run: python scripts/dependency_inventory.py
+      - run: npm run tauri build -- --debug --bundles ${{ matrix.bundle }} --config src-tauri/tauri.preview.conf.json
+      # Tar preserves macOS executable permissions and bundle symlinks.
+      - run: tar -czf leakline-preview-${{ runner.os }}.tar.gz -C src-tauri/target/debug/bundle .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: leakline-preview-${{ runner.os }}-${{ github.sha }}
+          path: leakline-preview-${{ runner.os }}.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dependency-review-${{ runner.os }}-${{ github.sha }}
+          path: release-metadata/
+          if-no-files-found: error
+          retention-days: 7

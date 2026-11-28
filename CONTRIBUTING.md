@@ -24,6 +24,7 @@ npm test
 cargo check --locked --manifest-path src-tauri/Cargo.toml
 cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 cargo test --locked --manifest-path src-tauri/Cargo.toml --all-targets
+python3 scripts/test_dependency_inventory.py
 git diff --check
 ```
 
@@ -48,3 +49,5 @@ be legitimate source files or synthetic scanner fixtures.
 Keep `package-lock.json` and `src-tauri/Cargo.lock` tracked. Git ignore rules do
 not remove files already committed, and they do not control Leakline's file
 discovery: an ignored environment file can still need scanning for secrets.
+
+For preview packages and dependency review, see [release preparation](docs/release-preparation.md).
