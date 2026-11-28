@@ -36,7 +36,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     for case in &cases {
         bytes += case.content.len();
         let outcome = scanner.scan_file(&RuleFile::new(&case.path, &case.content), &mut sequence);
-        if !outcome.issues.is_empty() {
+        if !outcome.issues.is_empty() || outcome.cancelled || outcome.limit_reached {
             return Err(format!("Rule execution failed in fixture {}", case.id).into());
         }
         let mut unmatched = case.expected.clone();

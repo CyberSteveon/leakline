@@ -256,11 +256,20 @@ impl ScanManager {
                 continue;
             };
             let rule_file = RuleFile::new(&file.relative_path, content);
-            let native_outcome = native_scanner.scan_file(&rule_file, &mut next_finding_id);
             let finding_capacity = self.limits.max_findings.saturating_sub(findings.len());
             let issue_capacity = self.limits.max_issues.saturating_sub(outcome.issues.len());
-            let truncated = native_outcome.findings.len() > finding_capacity
-                || native_outcome.issues.len() > issue_capacity;
+            let native_outcome = native_scanner.scan_file_bounded(
+                &rule_file,
+                &mut next_finding_id,
+                ScanLimits {
+                    max_findings: finding_capacity,
+                    max_issues: issue_capacity,
+                    ..self.limits
+                },
+                &handle.cancellation,
+            );
+            let truncated = native_outcome.limit_reached;
+            let cancelled = native_outcome.cancelled;
             findings.extend(native_outcome.findings.into_iter().take(finding_capacity));
             outcome
                 .issues
@@ -273,6 +282,9 @@ impl ScanManager {
                     "File evaluation exceeded the result limit; findings are incomplete.",
                     &file.relative_path,
                 ));
+                break;
+            }
+            if cancelled {
                 break;
             }
             processed_files += 1;
