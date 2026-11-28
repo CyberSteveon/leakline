@@ -20,16 +20,16 @@ Before submitting changes, run:
 npm run format:check
 npm run lint
 npm run build
-node --test tests/scanOutcome.test.js
+npm test
 cargo check --locked --manifest-path src-tauri/Cargo.toml
 cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
-cargo test --locked --manifest-path src-tauri/Cargo.toml
+cargo test --locked --manifest-path src-tauri/Cargo.toml --all-targets
 git diff --check
 ```
 
-The older Vitest files in `src/__tests__` and `__tests__` describe the original
-placeholder UI and are not part of the configured test suite. They need replacement
-with current dashboard tests; formatting them does not validate their assertions.
+The desktop lifecycle tests mock Tauri IPC and run in jsdom. They exercise UI
+outcomes and cancellation without requiring a native window. Rust tests and
+packaged desktop smoke tests cover different layers.
 
 ## Local files and test fixtures
 
