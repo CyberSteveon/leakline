@@ -1,3 +1,9 @@
+use regex::Regex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::OnceLock;
+
+use super::limits::ScanLimits;
+
 use super::models::{Finding, FindingLocation, IssueSeverity, IssueStage, ScanIssue, Severity};
 
 const NATIVE_SCANNER_ID: &str = "native";
@@ -89,6 +95,40 @@ impl RuleError {
     }
 }
 
+/// Bounded location-only output. Rules check cancellation between lines and
+/// propagate `push` failures immediately; no matched text is retained here.
+pub struct RuleMatches<'a> {
+    matches: Vec<RuleMatch>,
+    capacity: usize,
+    limit_reached: bool,
+    cancellation: &'a AtomicBool,
+}
+
+impl RuleMatches<'_> {
+    pub fn checkpoint(&self) -> Result<(), RuleError> {
+        if self.cancellation.load(Ordering::Relaxed) {
+            return Err(RuleError::new(
+                "cancelled",
+                "Native evaluation was cancelled.",
+            ));
+        }
+        Ok(())
+    }
+
+    pub fn push(&mut self, location: RuleMatch) -> Result<(), RuleError> {
+        self.checkpoint()?;
+        if self.matches.len() >= self.capacity {
+            self.limit_reached = true;
+            return Err(RuleError::new(
+                "result_limit",
+                "Native evaluation reached the finding limit.",
+            ));
+        }
+        self.matches.push(location);
+        Ok(())
+    }
+}
+
 /// Local, synchronous content rule contract.
 ///
 /// `applies_to` selects a file by its relative path. `evaluate` can inspect the
@@ -100,7 +140,8 @@ pub trait NativeRule: Send + Sync {
 
     fn applies_to(&self, file: &RuleFile<'_>) -> bool;
 
-    fn evaluate(&self, file: &RuleFile<'_>) -> Result<Vec<RuleMatch>, RuleError>;
+    fn evaluate(&self, file: &RuleFile<'_>, matches: &mut RuleMatches<'_>)
+        -> Result<(), RuleError>;
 }
 
 /// Runs the registered native rules synchronously for one file.
@@ -119,35 +160,69 @@ impl NativeScanner {
     }
 
     pub fn scan_file(&self, file: &RuleFile<'_>, next_finding_id: &mut usize) -> NativeScanOutcome {
-        let mut outcome = NativeScanOutcome::default();
+        self.scan_file_bounded(
+            file,
+            next_finding_id,
+            ScanLimits::default(),
+            &AtomicBool::new(false),
+        )
+    }
 
+    pub fn scan_file_bounded(
+        &self,
+        file: &RuleFile<'_>,
+        next_finding_id: &mut usize,
+        limits: ScanLimits,
+        cancellation: &AtomicBool,
+    ) -> NativeScanOutcome {
+        let mut outcome = NativeScanOutcome::default();
         for rule in &self.rules {
+            if cancellation.load(Ordering::Relaxed) {
+                outcome.cancelled = true;
+                break;
+            }
             if !rule.applies_to(file) {
                 continue;
             }
-
+            if outcome.issues.len() >= limits.max_issues {
+                outcome.limit_reached = true;
+                break;
+            }
             let metadata = rule.metadata();
-            match rule.evaluate(file) {
-                Ok(matches) => {
-                    for (match_index, rule_match) in matches.into_iter().enumerate() {
-                        *next_finding_id += 1;
-                        outcome.findings.push(normalize_match(
-                            &metadata,
-                            file.relative_path(),
-                            &rule_match,
-                            match_index,
-                            *next_finding_id,
-                        ));
-                    }
-                }
-                Err(error) => outcome.issues.push(normalize_rule_error(
+            let mut matches = RuleMatches {
+                matches: Vec::new(),
+                capacity: limits.max_findings.saturating_sub(outcome.findings.len()),
+                cancellation,
+                limit_reached: false,
+            };
+            let result = rule.evaluate(file, &mut matches);
+            outcome.limit_reached |= matches.limit_reached;
+            outcome.cancelled |= cancellation.load(Ordering::Relaxed);
+            for (match_index, rule_match) in matches.matches.into_iter().enumerate() {
+                *next_finding_id += 1;
+                outcome.findings.push(normalize_match(
                     &metadata,
                     file.relative_path(),
-                    error,
-                )),
+                    &rule_match,
+                    match_index,
+                    *next_finding_id,
+                ));
+            }
+            if let Err(error) = result {
+                match error.code {
+                    "cancelled" => outcome.cancelled = true,
+                    "result_limit" => outcome.limit_reached = true,
+                    _ => outcome.issues.push(normalize_rule_error(
+                        &metadata,
+                        file.relative_path(),
+                        error,
+                    )),
+                }
+            }
+            if outcome.cancelled || outcome.limit_reached {
+                break;
             }
         }
-
         outcome
     }
 
@@ -177,19 +252,17 @@ impl NativeRule for PrivateKeyRule {
     fn applies_to(&self, _: &RuleFile<'_>) -> bool {
         true
     }
-    fn evaluate(&self, file: &RuleFile<'_>) -> Result<Vec<RuleMatch>, RuleError> {
-        let mut matches = Vec::new();
-        for (line_index, line) in file.content().lines().enumerate() {
-            if line.contains("-----BEGIN") && line.contains("PRIVATE KEY-----") {
-                matches.push(RuleMatch::new(
-                    Some(line_index as u64 + 1),
-                    Some(1),
-                    Some(line_index as u64 + 1),
-                    Some(line.len() as u64),
-                ));
-            }
-        }
-        Ok(matches)
+    fn evaluate(
+        &self,
+        file: &RuleFile<'_>,
+        matches: &mut RuleMatches<'_>,
+    ) -> Result<(), RuleError> {
+        static PATTERN: OnceLock<Regex> = OnceLock::new();
+        let pattern = PATTERN.get_or_init(|| {
+            Regex::new(r"-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----")
+                .expect("valid private key marker pattern")
+        });
+        find_locations(file, pattern, matches)
     }
 }
 
@@ -208,21 +281,16 @@ impl NativeRule for AwsAccessKeyRule {
     fn applies_to(&self, _: &RuleFile<'_>) -> bool {
         true
     }
-    fn evaluate(&self, file: &RuleFile<'_>) -> Result<Vec<RuleMatch>, RuleError> {
-        let mut matches = Vec::new();
-        for (line_index, line) in file.content().lines().enumerate() {
-            if let Some(column_index) = line.find("AKIA") {
-                if line[column_index..].len() >= 20 {
-                    matches.push(RuleMatch::new(
-                        Some(line_index as u64 + 1),
-                        Some(column_index as u64 + 1),
-                        Some(line_index as u64 + 1),
-                        Some(column_index as u64 + 21),
-                    ));
-                }
-            }
-        }
-        Ok(matches)
+    fn evaluate(
+        &self,
+        file: &RuleFile<'_>,
+        matches: &mut RuleMatches<'_>,
+    ) -> Result<(), RuleError> {
+        static PATTERN: OnceLock<Regex> = OnceLock::new();
+        let pattern = PATTERN.get_or_init(|| {
+            Regex::new(r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b").expect("valid AWS identifier pattern")
+        });
+        find_locations(file, pattern, matches)
     }
 }
 
@@ -241,30 +309,75 @@ impl NativeRule for GenericSecretRule {
     fn applies_to(&self, _: &RuleFile<'_>) -> bool {
         true
     }
-    fn evaluate(&self, file: &RuleFile<'_>) -> Result<Vec<RuleMatch>, RuleError> {
-        let mut matches = Vec::new();
+    fn evaluate(
+        &self,
+        file: &RuleFile<'_>,
+        matches: &mut RuleMatches<'_>,
+    ) -> Result<(), RuleError> {
+        static PATTERN: OnceLock<Regex> = OnceLock::new();
+        let pattern = PATTERN.get_or_init(|| Regex::new(
+            r#"(?i)(?:^|[^a-z0-9_])["']?(password|passwd|api_key|secret|token)["']?\s*[:=]\s*(?:"([^"\r\n]*)"|'([^'\r\n]*)'|([^\s,;#}]+))"#
+        ).expect("valid assignment pattern"));
         for (line_index, line) in file.content().lines().enumerate() {
-            let lower = line.to_lowercase();
-            if (lower.contains("password=")
-                || lower.contains("api_key=")
-                || lower.contains("secret="))
-                && !lower.contains("=false")
-                && !lower.contains("=true")
-            {
-                matches.push(RuleMatch::new(
-                    Some(line_index as u64 + 1),
-                    Some(1),
-                    Some(line_index as u64 + 1),
-                    Some(line.len() as u64),
-                ));
+            matches.checkpoint()?;
+            if line.trim_start().starts_with(['#', ';']) || line.trim_start().starts_with("//") {
+                continue;
+            }
+            for captures in pattern.captures_iter(line) {
+                let value = (2..=4)
+                    .find_map(|index| captures.get(index))
+                    .expect("value capture");
+                let text = value.as_str().trim();
+                if text.is_empty()
+                    || matches!(
+                        text.to_ascii_lowercase().as_str(),
+                        "true" | "false" | "null" | "none" | "changeme" | "example" | "placeholder"
+                    )
+                    || text.starts_with('$')
+                    || (text.starts_with('<') && text.ends_with('>'))
+                {
+                    continue;
+                }
+                matches.push(line_location(line, line_index, value.start(), value.end()))?;
             }
         }
-        Ok(matches)
+        Ok(())
     }
+}
+
+// Columns are one-based Unicode scalar positions; end columns are exclusive.
+fn line_location(line: &str, line_index: usize, start: usize, end: usize) -> RuleMatch {
+    RuleMatch::new(
+        Some(line_index as u64 + 1),
+        Some(line[..start].chars().count() as u64 + 1),
+        Some(line_index as u64 + 1),
+        Some(line[..end].chars().count() as u64 + 1),
+    )
+}
+
+fn find_locations(
+    file: &RuleFile<'_>,
+    pattern: &Regex,
+    matches: &mut RuleMatches<'_>,
+) -> Result<(), RuleError> {
+    for (line_index, line) in file.content().lines().enumerate() {
+        matches.checkpoint()?;
+        for matched in pattern.find_iter(line) {
+            matches.push(line_location(
+                line,
+                line_index,
+                matched.start(),
+                matched.end(),
+            ))?;
+        }
+    }
+    Ok(())
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct NativeScanOutcome {
+    pub limit_reached: bool,
+    pub cancelled: bool,
     pub findings: Vec<Finding>,
     pub issues: Vec<ScanIssue>,
 }
@@ -325,10 +438,113 @@ fn normalize_rule_error(
 
 #[cfg(test)]
 mod tests {
-    use super::{NativeRule, NativeScanner, RuleError, RuleFile, RuleMatch, RuleMetadata};
+    use super::{
+        NativeRule, NativeScanner, RuleError, RuleFile, RuleMatch, RuleMatches, RuleMetadata,
+    };
     use crate::scanner::models::{IssueStage, Severity};
 
     struct FirstRule;
+
+    #[test]
+    fn bounds_matches_before_normalizing_a_match_heavy_file() {
+        let content = "password=fixture-only\n".repeat(20_000);
+        let scanner = NativeScanner::default_scanner();
+        let outcome = scanner.scan_file_bounded(
+            &RuleFile::new("large.env", &content),
+            &mut 0,
+            super::ScanLimits {
+                max_findings: 3,
+                ..Default::default()
+            },
+            &super::AtomicBool::new(false),
+        );
+        assert_eq!(outcome.findings.len(), 3);
+        assert!(outcome.limit_reached);
+        assert!(!outcome.cancelled);
+        assert!(!serde_json::to_string(&outcome.findings)
+            .unwrap()
+            .contains("fixture-only"));
+    }
+
+    #[test]
+    fn exactly_full_match_budget_can_finish_without_truncation() {
+        let outcome = NativeScanner::default_scanner().scan_file_bounded(
+            &RuleFile::new("one.env", "password=fixture-only"),
+            &mut 0,
+            super::ScanLimits {
+                max_findings: 1,
+                ..Default::default()
+            },
+            &super::AtomicBool::new(false),
+        );
+        assert_eq!(outcome.findings.len(), 1);
+        assert!(!outcome.limit_reached);
+    }
+
+    #[test]
+    fn match_collector_checks_cancellation_and_cannot_overfill() {
+        let cancellation = super::AtomicBool::new(false);
+        let mut matches = RuleMatches {
+            matches: Vec::new(),
+            capacity: 1,
+            limit_reached: false,
+            cancellation: &cancellation,
+        };
+        matches
+            .push(RuleMatch::new(Some(1), None, None, None))
+            .unwrap();
+        assert_eq!(
+            matches
+                .push(RuleMatch::new(Some(2), None, None, None))
+                .unwrap_err()
+                .code,
+            "result_limit"
+        );
+        assert_eq!(matches.matches.len(), 1);
+        assert!(matches.limit_reached);
+        cancellation.store(true, super::Ordering::Relaxed);
+        assert_eq!(matches.checkpoint().unwrap_err().code, "cancelled");
+        let outcome = NativeScanner::default_scanner().scan_file_bounded(
+            &RuleFile::new("one.env", "password=fixture-only"),
+            &mut 0,
+            Default::default(),
+            &cancellation,
+        );
+        assert!(outcome.cancelled);
+        assert!(outcome.findings.is_empty());
+    }
+
+    #[test]
+    fn aws_tokens_require_valid_boundaries_and_report_every_match() {
+        let scanner = NativeScanner::default_scanner();
+        let file = RuleFile::new("config.txt", "é AKIA0123456789ABCDEF ASIA0123456789ABCDEF\nAKIA is prose, not a token\nAKIA0123456789ABCDEFG");
+        let outcome = scanner.scan_file(&file, &mut 0);
+        assert_eq!(outcome.findings.len(), 2);
+        assert_eq!(outcome.findings[0].location.start_column, Some(3));
+        assert_eq!(outcome.findings[0].location.end_column, Some(23));
+    }
+
+    #[test]
+    fn assignment_values_are_independent_and_placeholders_are_skipped() {
+        let scanner = NativeScanner::default_scanner();
+        let content = "password = 'fixture-only'; enabled=true\n{\"api_key\": \"fixture-only\"}\nsecret=false\npassword=\npassword=${PASSWORD}\n# password=example\nsecret='<placeholder>'";
+        let outcome = scanner.scan_file(&RuleFile::new("config.txt", content), &mut 0);
+        assert_eq!(outcome.findings.len(), 2);
+        assert_eq!(outcome.findings[0].location.start_line, Some(1));
+        assert_eq!(outcome.findings[1].location.start_line, Some(2));
+        assert!(!serde_json::to_string(&outcome.findings)
+            .unwrap()
+            .contains("fixture-only"));
+    }
+
+    #[test]
+    fn private_markers_use_known_key_labels() {
+        let scanner = NativeScanner::default_scanner();
+        let file = RuleFile::new("key.pem", "-----BEGIN UNKNOWN PRIVATE KEY-----\n-----BEGIN PUBLIC KEY-----\n-----BEGIN OPENSSH PRIVATE KEY-----");
+        let outcome = scanner.scan_file(&file, &mut 0);
+        assert_eq!(outcome.findings.len(), 1);
+        assert_eq!(outcome.findings[0].location.start_line, Some(3));
+    }
 
     #[test]
     fn default_rules_ignore_enterprise_keywords_without_secrets() {
@@ -385,11 +601,15 @@ mod tests {
             file.relative_path().ends_with(".env")
         }
 
-        fn evaluate(&self, file: &RuleFile<'_>) -> Result<Vec<RuleMatch>, RuleError> {
+        fn evaluate(
+            &self,
+            file: &RuleFile<'_>,
+            matches: &mut RuleMatches<'_>,
+        ) -> Result<(), RuleError> {
             if file.content().contains("test-secret-value") {
-                Ok(vec![RuleMatch::new(Some(2), Some(1), Some(2), Some(18))])
+                matches.push(RuleMatch::new(Some(2), Some(1), Some(2), Some(18)))
             } else {
-                Ok(Vec::new())
+                Ok(())
             }
         }
     }
@@ -412,8 +632,12 @@ mod tests {
             true
         }
 
-        fn evaluate(&self, _: &RuleFile<'_>) -> Result<Vec<RuleMatch>, RuleError> {
-            Ok(vec![RuleMatch::new(Some(1), Some(1), None, None)])
+        fn evaluate(
+            &self,
+            _: &RuleFile<'_>,
+            matches: &mut RuleMatches<'_>,
+        ) -> Result<(), RuleError> {
+            matches.push(RuleMatch::new(Some(1), Some(1), None, None))
         }
     }
 
@@ -435,7 +659,7 @@ mod tests {
             true
         }
 
-        fn evaluate(&self, _: &RuleFile<'_>) -> Result<Vec<RuleMatch>, RuleError> {
+        fn evaluate(&self, _: &RuleFile<'_>, _: &mut RuleMatches<'_>) -> Result<(), RuleError> {
             Err(RuleError::new("test_rule_failed", "The test rule failed."))
         }
     }

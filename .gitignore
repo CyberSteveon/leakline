@@ -12,6 +12,24 @@ dist
 dist-ssr
 *.local
 
+# Local environment values; commit only sanitized examples.
+.env
+.env.*
+!.env.example
+!.env.*.example
+!.env.sample
+!.env.template
+
+# Test coverage and optional root-level Cargo output.
+/coverage/
+/.nyc_output/
+/target/
+
+# Local scanner reports and credentials used during manual testing.
+# Keep synthetic fixtures elsewhere so they remain reviewable in Git.
+/.scan-reports/
+/.local-secrets/
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

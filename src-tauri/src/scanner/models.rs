@@ -68,6 +68,7 @@ pub struct ScanIssue {
 #[derive(Debug, Serialize, Clone, Default, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct CoverageSummary {
+    pub resource_limit_reached: bool,
     pub discovered_files: u64,
     pub eligible_files: u64,
     pub selected_files: u64,

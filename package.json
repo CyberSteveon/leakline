@@ -10,11 +10,12 @@
     "format": "prettier --write \"**/*.{js,jsx,css,json,yml,yaml,html}\" && cargo fmt --manifest-path src-tauri/Cargo.toml",
     "format:check": "prettier --check \"**/*.{js,jsx,css,json,yml,yaml,html}\" && cargo fmt --manifest-path src-tauri/Cargo.toml -- --check",
     "preview": "vite preview",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "test": "vitest run && node --test tests/scanOutcome.test.js"
   },
   "dependencies": {
-    "@tauri-apps/api": "^2.10.1",
-    "@tauri-apps/plugin-dialog": "^2.7.3",
+    "@tauri-apps/api": "2.10.1",
+    "@tauri-apps/plugin-dialog": "2.7.0",
     "lucide-react": "^1.46.0",
     "react": "^19.2.4",
     "react-dom": "^19.2.4"
@@ -22,6 +23,8 @@
   "devDependencies": {
     "@eslint/js": "^9.39.4",
     "@tauri-apps/cli": "^2.10.1",
+    "@testing-library/jest-dom": "8.0.0",
+    "@testing-library/react": "16.3.3",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^6.0.1",
@@ -29,7 +32,9 @@
     "eslint-plugin-react-hooks": "^7.0.1",
     "eslint-plugin-react-refresh": "^0.5.2",
     "globals": "^17.4.0",
+    "jsdom": "31.0.1",
     "prettier": "3.9.10",
-    "vite": "^8.0.1"
+    "vite": "^8.0.1",
+    "vitest": "5.1.2"
   }
 }

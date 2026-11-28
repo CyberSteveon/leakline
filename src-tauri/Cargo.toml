@@ -30,6 +30,9 @@ zip = "4.2.0"
 flate2 = "1.1.10"
 tar = "0.4.46"
 tauri-plugin-dialog = "2"
+cap-std = "4.0.3"
+cap-fs-ext = "4.0.3"
+regex = "1"
 
 [target.'cfg(windows)'.dependencies]
 same-file = "1"

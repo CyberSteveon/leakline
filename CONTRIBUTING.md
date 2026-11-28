@@ -20,13 +20,31 @@ Before submitting changes, run:
 npm run format:check
 npm run lint
 npm run build
-node --test tests/scanOutcome.test.js
+npm test
 cargo check --locked --manifest-path src-tauri/Cargo.toml
 cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
-cargo test --locked --manifest-path src-tauri/Cargo.toml
+cargo test --locked --manifest-path src-tauri/Cargo.toml --all-targets
 git diff --check
 ```
 
-The older Vitest files in `src/__tests__` and `__tests__` describe the original
-placeholder UI and are not part of the configured test suite. They need replacement
-with current dashboard tests; formatting them does not validate their assertions.
+The desktop lifecycle tests mock Tauri IPC and run in jsdom. They exercise UI
+outcomes and cancellation without requiring a native window. Rust tests and
+packaged desktop smoke tests cover different layers.
+
+## Local files and test fixtures
+
+Environment files such as `.env` and `.env.production` are ignored at any depth.
+Sanitized `.env.example`, `.env.*.example`, `.env.sample`, and `.env.template`
+files may be committed; these names do not make their contents safe automatically.
+For synthetic fixtures that require an ignored filename, add a narrowly scoped
+exception in the fixture directory's `.gitignore` and review the contents.
+
+Keep manually generated scan reports in the root `.scan-reports/` directory and
+local credentials or private keys in the root `.local-secrets/` directory. Both
+are ignored. These are developer conventions, not application storage settings.
+We intentionally do not ignore every JSON, PEM, or key file, because those can
+be legitimate source files or synthetic scanner fixtures.
+
+Keep `package-lock.json` and `src-tauri/Cargo.lock` tracked. Git ignore rules do
+not remove files already committed, and they do not control Leakline's file
+discovery: an ignored environment file can still need scanning for secrets.

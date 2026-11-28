@@ -8,6 +8,7 @@ use super::models::{ScanCommandError, ScanTargetSummary};
 
 #[derive(Debug, Clone)]
 pub struct ValidatedTarget {
+    pub root: std::sync::Arc<cap_std::fs::Dir>,
     pub canonical_path: PathBuf,
     pub summary: ScanTargetSummary,
 }
@@ -101,6 +102,9 @@ pub fn validate_target(target_path: &str) -> Result<ValidatedTarget, ScanCommand
     let display_path = normalize_path(&display_path_raw);
 
     Ok(ValidatedTarget {
+        root: std::sync::Arc::new(super::reader::open_root(&canonical_path).map_err(|_| {
+            ScanCommandError::new("target_unavailable", "Could not safely open the scan root.")
+        })?),
         canonical_path,
         summary: ScanTargetSummary { display_path },
     })
@@ -159,6 +163,8 @@ mod tests {
             target.summary.display_path,
             normalize_path(&target.canonical_path.display().to_string())
         );
+        // Windows keeps the directory in use until the capability is dropped.
+        drop(target);
         fs::remove_dir_all(directory_path).unwrap();
     }
 }

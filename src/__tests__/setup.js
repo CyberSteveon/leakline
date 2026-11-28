@@ -1,9 +1,4 @@
-/**
- * Vitest global test setup.
- *
- * This file runs once before every test file.  It imports
- * @testing-library/jest-dom so that all custom matchers
- * (toBeInTheDocument, toHaveTextContent, etc.) are available
- * in every test without explicit per-file imports.
- */
-import '@testing-library/jest-dom'
+import '@testing-library/jest-dom/vitest'
+import { cleanup } from '@testing-library/react'
+import { afterEach } from 'vitest'
+afterEach(cleanup)
