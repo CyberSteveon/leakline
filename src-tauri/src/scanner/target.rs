@@ -163,6 +163,8 @@ mod tests {
             target.summary.display_path,
             normalize_path(&target.canonical_path.display().to_string())
         );
+        // Windows keeps the directory in use until the capability is dropped.
+        drop(target);
         fs::remove_dir_all(directory_path).unwrap();
     }
 }
