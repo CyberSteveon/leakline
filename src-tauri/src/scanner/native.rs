@@ -1,3 +1,6 @@
+use regex::Regex;
+use std::sync::OnceLock;
+
 use super::models::{Finding, FindingLocation, IssueSeverity, IssueStage, ScanIssue, Severity};
 
 const NATIVE_SCANNER_ID: &str = "native";
@@ -178,18 +181,12 @@ impl NativeRule for PrivateKeyRule {
         true
     }
     fn evaluate(&self, file: &RuleFile<'_>) -> Result<Vec<RuleMatch>, RuleError> {
-        let mut matches = Vec::new();
-        for (line_index, line) in file.content().lines().enumerate() {
-            if line.contains("-----BEGIN") && line.contains("PRIVATE KEY-----") {
-                matches.push(RuleMatch::new(
-                    Some(line_index as u64 + 1),
-                    Some(1),
-                    Some(line_index as u64 + 1),
-                    Some(line.len() as u64),
-                ));
-            }
-        }
-        Ok(matches)
+        static PATTERN: OnceLock<Regex> = OnceLock::new();
+        let pattern = PATTERN.get_or_init(|| {
+            Regex::new(r"-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----")
+                .expect("valid private key marker pattern")
+        });
+        Ok(find_locations(file, pattern))
     }
 }
 
@@ -209,20 +206,11 @@ impl NativeRule for AwsAccessKeyRule {
         true
     }
     fn evaluate(&self, file: &RuleFile<'_>) -> Result<Vec<RuleMatch>, RuleError> {
-        let mut matches = Vec::new();
-        for (line_index, line) in file.content().lines().enumerate() {
-            if let Some(column_index) = line.find("AKIA") {
-                if line[column_index..].len() >= 20 {
-                    matches.push(RuleMatch::new(
-                        Some(line_index as u64 + 1),
-                        Some(column_index as u64 + 1),
-                        Some(line_index as u64 + 1),
-                        Some(column_index as u64 + 21),
-                    ));
-                }
-            }
-        }
-        Ok(matches)
+        static PATTERN: OnceLock<Regex> = OnceLock::new();
+        let pattern = PATTERN.get_or_init(|| {
+            Regex::new(r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b").expect("valid AWS identifier pattern")
+        });
+        Ok(find_locations(file, pattern))
     }
 }
 
@@ -242,25 +230,57 @@ impl NativeRule for GenericSecretRule {
         true
     }
     fn evaluate(&self, file: &RuleFile<'_>) -> Result<Vec<RuleMatch>, RuleError> {
+        static PATTERN: OnceLock<Regex> = OnceLock::new();
+        let pattern = PATTERN.get_or_init(|| Regex::new(
+            r#"(?i)(?:^|[^a-z0-9_])["']?(password|passwd|api_key|secret|token)["']?\s*[:=]\s*(?:"([^"\r\n]*)"|'([^'\r\n]*)'|([^\s,;#}]+))"#
+        ).expect("valid assignment pattern"));
         let mut matches = Vec::new();
         for (line_index, line) in file.content().lines().enumerate() {
-            let lower = line.to_lowercase();
-            if (lower.contains("password=")
-                || lower.contains("api_key=")
-                || lower.contains("secret="))
-                && !lower.contains("=false")
-                && !lower.contains("=true")
-            {
-                matches.push(RuleMatch::new(
-                    Some(line_index as u64 + 1),
-                    Some(1),
-                    Some(line_index as u64 + 1),
-                    Some(line.len() as u64),
-                ));
+            if line.trim_start().starts_with(['#', ';']) || line.trim_start().starts_with("//") {
+                continue;
+            }
+            for captures in pattern.captures_iter(line) {
+                let value = (2..=4)
+                    .find_map(|index| captures.get(index))
+                    .expect("value capture");
+                let text = value.as_str().trim();
+                if text.is_empty()
+                    || matches!(
+                        text.to_ascii_lowercase().as_str(),
+                        "true" | "false" | "null" | "none" | "changeme" | "example" | "placeholder"
+                    )
+                    || text.starts_with('$')
+                    || (text.starts_with('<') && text.ends_with('>'))
+                {
+                    continue;
+                }
+                matches.push(line_location(line, line_index, value.start(), value.end()));
             }
         }
         Ok(matches)
     }
+}
+
+// Columns are one-based Unicode scalar positions; end columns are exclusive.
+fn line_location(line: &str, line_index: usize, start: usize, end: usize) -> RuleMatch {
+    RuleMatch::new(
+        Some(line_index as u64 + 1),
+        Some(line[..start].chars().count() as u64 + 1),
+        Some(line_index as u64 + 1),
+        Some(line[..end].chars().count() as u64 + 1),
+    )
+}
+
+fn find_locations(file: &RuleFile<'_>, pattern: &Regex) -> Vec<RuleMatch> {
+    file.content()
+        .lines()
+        .enumerate()
+        .flat_map(|(line_index, line)| {
+            pattern
+                .find_iter(line)
+                .map(move |matched| line_location(line, line_index, matched.start(), matched.end()))
+        })
+        .collect()
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -329,6 +349,38 @@ mod tests {
     use crate::scanner::models::{IssueStage, Severity};
 
     struct FirstRule;
+
+    #[test]
+    fn aws_tokens_require_valid_boundaries_and_report_every_match() {
+        let scanner = NativeScanner::default_scanner();
+        let file = RuleFile::new("config.txt", "é AKIA0123456789ABCDEF ASIA0123456789ABCDEF\nAKIA is prose, not a token\nAKIA0123456789ABCDEFG");
+        let outcome = scanner.scan_file(&file, &mut 0);
+        assert_eq!(outcome.findings.len(), 2);
+        assert_eq!(outcome.findings[0].location.start_column, Some(3));
+        assert_eq!(outcome.findings[0].location.end_column, Some(23));
+    }
+
+    #[test]
+    fn assignment_values_are_independent_and_placeholders_are_skipped() {
+        let scanner = NativeScanner::default_scanner();
+        let content = "password = 'fixture-only'; enabled=true\n{\"api_key\": \"fixture-only\"}\nsecret=false\npassword=\npassword=${PASSWORD}\n# password=example\nsecret='<placeholder>'";
+        let outcome = scanner.scan_file(&RuleFile::new("config.txt", content), &mut 0);
+        assert_eq!(outcome.findings.len(), 2);
+        assert_eq!(outcome.findings[0].location.start_line, Some(1));
+        assert_eq!(outcome.findings[1].location.start_line, Some(2));
+        assert!(!serde_json::to_string(&outcome.findings)
+            .unwrap()
+            .contains("fixture-only"));
+    }
+
+    #[test]
+    fn private_markers_use_known_key_labels() {
+        let scanner = NativeScanner::default_scanner();
+        let file = RuleFile::new("key.pem", "-----BEGIN UNKNOWN PRIVATE KEY-----\n-----BEGIN PUBLIC KEY-----\n-----BEGIN OPENSSH PRIVATE KEY-----");
+        let outcome = scanner.scan_file(&file, &mut 0);
+        assert_eq!(outcome.findings.len(), 1);
+        assert_eq!(outcome.findings[0].location.start_line, Some(3));
+    }
 
     #[test]
     fn default_rules_ignore_enterprise_keywords_without_secrets() {

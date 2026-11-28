@@ -27,6 +27,11 @@ Initial native baseline (parent commit `066e5d7`, development corpus):
 
 These counts are a development baseline, not an independent quality rating.
 
+After the first rule-quality pass, the same development set reports AWS 1/0/0,
+private-key markers 1/0/0, and generic assignments 5/0/0 (TP/FP/FN). Rules were
+developed against these examples, so these results demonstrate regression fixes
+only. They are not a held-out score or a comparison with Gitleaks/Semgrep.
+
 These initial AI-authored development labels require independent human review.
 This corpus is intentionally visible during rule development and must never be
 described as held-out or independent evidence of superiority. Have a separate
