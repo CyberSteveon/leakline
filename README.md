@@ -9,7 +9,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for code conventions, formatting commands
 The direction is a native-first scanner with a reusable Rust core and optional
 external integrations. See [the roadmap](docs/roadmap.md) for the plan, including
 future reuse in a broader software stack and preparation for possible commercial
-distribution. The project license remains undecided.
+distribution. The project license remains undecided. See [release preparation](docs/release-preparation.md)
+for preview packages, third-party inventory, and remaining release gates.
 
 PowerShell scripts and configuration files can be scanned as ordinary local files. Leakline does not connect to or audit AD, SCCM, or SAP systems. Native checks are heuristics: review findings and scan coverage rather than treating a scan with no findings as proof that a repository is secure.
 
@@ -41,8 +42,8 @@ PowerShell scripts and configuration files can be scanned as ordinary local file
 ## Prerequisites
 
 To build and run Leakline from source, you will need:
-- [Rust](https://www.rust-lang.org/tools/install)
-- [Node.js](https://nodejs.org/)
+- [Rust](https://www.rust-lang.org/tools/install) 1.88 or newer
+- [Node.js](https://nodejs.org/) 22.22.2+, 24.15.0+, or 26+
 
 Gitleaks and Semgrep are disabled for this preview, including version probes and
 installation. Previously installed binaries are not executed. Native scanning

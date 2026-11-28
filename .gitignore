@@ -40,3 +40,7 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+/release-metadata/
+/scripts/__pycache__/
+/leakline-preview-*.tar.gz
