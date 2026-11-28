@@ -20,7 +20,7 @@ be sent to AI services by the application.
 - Three basic native heuristics; these are not a mature detection library.
 - External scanner adapters and installation UI with known reliability gaps.
 - Cross-platform CI, formatting, lint, and unit tests.
-- Repository ignore improvements prepared; not yet committed or merged.
+- Repository ignore improvements committed on `codex/repository-hygiene`.
 
 Passing checks does not establish production readiness or detection superiority.
 
