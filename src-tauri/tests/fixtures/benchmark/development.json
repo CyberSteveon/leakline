@@ -1,0 +1,74 @@
+[
+  {
+    "id": "private-marker",
+    "path": "key.pem",
+    "content": "-----BEGIN PRIVATE KEY-----",
+    "expected": [{ "rule": "crypto.private_key", "line": 1 }]
+  },
+  {
+    "id": "public-marker",
+    "path": "key.pem",
+    "content": "-----BEGIN PUBLIC KEY-----",
+    "expected": []
+  },
+  {
+    "id": "aws-token",
+    "path": "config.env",
+    "content": "id=AKIA0123456789ABCDEF",
+    "expected": [{ "rule": "aws.access_key", "line": 1 }]
+  },
+  {
+    "id": "aws-prose",
+    "path": "notes.txt",
+    "content": "AKIA is a prefix mentioned in documentation",
+    "expected": []
+  },
+  {
+    "id": "aws-short",
+    "path": "notes.txt",
+    "content": "AKIA123",
+    "expected": []
+  },
+  {
+    "id": "assignment",
+    "path": "config.env",
+    "content": "password=synthetic-fixture-only",
+    "expected": [{ "rule": "generic.secret", "line": 1 }]
+  },
+  {
+    "id": "spaced-assignment",
+    "path": "config.py",
+    "content": "password = 'synthetic-fixture-only'",
+    "expected": [{ "rule": "generic.secret", "line": 1 }]
+  },
+  {
+    "id": "json-assignment",
+    "path": "config.json",
+    "content": "{\"api_key\": \"synthetic-fixture-only\"}",
+    "expected": [{ "rule": "generic.secret", "line": 1 }]
+  },
+  {
+    "id": "unrelated-boolean",
+    "path": "config.js",
+    "content": "password=synthetic-fixture-only; enabled=true",
+    "expected": [{ "rule": "generic.secret", "line": 1 }]
+  },
+  {
+    "id": "boolean-value",
+    "path": "config.env",
+    "content": "secret=false",
+    "expected": []
+  },
+  {
+    "id": "empty-value",
+    "path": "config.env",
+    "content": "password=",
+    "expected": []
+  },
+  {
+    "id": "line-location",
+    "path": "config.env",
+    "content": "name=example\npassword=synthetic-fixture-only",
+    "expected": [{ "rule": "generic.secret", "line": 2 }]
+  }
+]

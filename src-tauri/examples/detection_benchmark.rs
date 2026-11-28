@@ -1,0 +1,116 @@
+//! Development benchmark: counts only, never source content or matched values.
+use app_lib::scanner::native::{NativeScanner, RuleFile};
+use serde::Deserialize;
+use std::collections::BTreeMap;
+use std::time::Instant;
+
+#[derive(Deserialize)]
+struct Case {
+    id: String,
+    path: String,
+    content: String,
+    expected: Vec<Expected>,
+}
+
+#[derive(Clone, Deserialize, PartialEq, Eq)]
+struct Expected {
+    rule: String,
+    line: u64,
+}
+
+#[derive(Default)]
+struct Counts {
+    true_positives: usize,
+    false_positives: usize,
+    false_negatives: usize,
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let cases: Vec<Case> =
+        serde_json::from_str(include_str!("../tests/fixtures/benchmark/development.json"))?;
+    let scanner = NativeScanner::default_scanner();
+    let mut counts = BTreeMap::<String, Counts>::new();
+    let mut sequence = 0;
+    let started = Instant::now();
+    let mut bytes = 0;
+    for case in &cases {
+        bytes += case.content.len();
+        let outcome = scanner.scan_file(&RuleFile::new(&case.path, &case.content), &mut sequence);
+        if !outcome.issues.is_empty() {
+            return Err(format!("Rule execution failed in fixture {}", case.id).into());
+        }
+        let mut unmatched = case.expected.clone();
+        for finding in outcome.findings {
+            let expected = Expected {
+                rule: finding.rule_id.clone(),
+                line: finding.location.start_line.unwrap_or_default(),
+            };
+            let rule_counts = counts.entry(finding.rule_id).or_default();
+            if let Some(index) = unmatched.iter().position(|item| *item == expected) {
+                unmatched.remove(index);
+                rule_counts.true_positives += 1;
+            } else {
+                rule_counts.false_positives += 1;
+            }
+        }
+        for expected in unmatched {
+            counts.entry(expected.rule).or_default().false_negatives += 1;
+        }
+    }
+    println!("Development corpus: {} cases, {bytes} bytes", cases.len());
+    println!("rule,true_positives,false_positives,false_negatives,precision,recall");
+    for (rule, counts) in counts {
+        println!(
+            "{rule},{},{},{},{},{}",
+            counts.true_positives,
+            counts.false_positives,
+            counts.false_negatives,
+            ratio(
+                counts.true_positives,
+                counts.true_positives + counts.false_positives
+            ),
+            ratio(
+                counts.true_positives,
+                counts.true_positives + counts.false_negatives
+            ),
+        );
+    }
+    println!("elapsed_us={}", started.elapsed().as_micros());
+    Ok(())
+}
+
+fn ratio(numerator: usize, denominator: usize) -> String {
+    if denominator == 0 {
+        "n/a".into()
+    } else {
+        format!("{:.4}", numerator as f64 / denominator as f64)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    #[test]
+    fn undefined_metrics_are_not_reported_as_success() {
+        assert_eq!(ratio(0, 0), "n/a");
+        assert_eq!(ratio(0, 2), "0.0000");
+        assert_eq!(ratio(1, 2), "0.5000");
+    }
+
+    #[test]
+    fn corpus_has_unique_ids_and_valid_expected_lines() {
+        let cases: Vec<Case> =
+            serde_json::from_str(include_str!("../tests/fixtures/benchmark/development.json"))
+                .unwrap();
+        let mut ids = HashSet::new();
+        for case in cases {
+            assert!(ids.insert(case.id));
+            for expected in case.expected {
+                assert!(expected.line > 0);
+                assert!(expected.line <= case.content.lines().count() as u64);
+            }
+        }
+    }
+}
