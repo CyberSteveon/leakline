@@ -59,7 +59,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     println!("Development corpus: {} cases, {bytes} bytes", cases.len());
     println!("rule,true_positives,false_positives,false_negatives,precision,recall");
+    let mut regressions = 0;
     for (rule, counts) in counts {
+        regressions += counts.false_positives + counts.false_negatives;
         println!(
             "{rule},{},{},{},{},{}",
             counts.true_positives,
@@ -76,6 +78,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
     }
     println!("elapsed_us={}", started.elapsed().as_micros());
+    if regressions > 0 {
+        return Err(
+            format!("Detection regression: {regressions} unexpected or missed matches").into(),
+        );
+    }
     Ok(())
 }
 

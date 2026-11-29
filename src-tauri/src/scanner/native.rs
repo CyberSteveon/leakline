@@ -246,7 +246,7 @@ impl NativeRule for PrivateKeyRule {
             description: "Identifies a private key block.",
             severity: Severity::Critical,
             tags: &["crypto", "key"],
-            remediation: Some("Revoke the key and remove it from the repository."),
+            remediation: Some("If this is an active private key, revoke or replace it, remove it from source and history, and store the replacement outside the repository. Removing the file alone does not revoke the key."),
         }
     }
     fn applies_to(&self, _: &RuleFile<'_>) -> bool {
@@ -275,7 +275,7 @@ impl NativeRule for AwsAccessKeyRule {
             description: "Identifies an AWS access key.",
             severity: Severity::High,
             tags: &["aws", "cloud"],
-            remediation: Some("Revoke the access key in AWS IAM."),
+            remediation: Some("Confirm the identifier belongs to an active credential. Deactivate and rotate the access key in AWS IAM, then remove it from source and history. Leakline does not verify credential validity."),
         }
     }
     fn applies_to(&self, _: &RuleFile<'_>) -> bool {
@@ -300,10 +300,10 @@ impl NativeRule for GenericSecretRule {
         RuleMetadata {
             id: "generic.secret",
             name: "Generic Secret Assignment",
-            description: "Identifies assignments to variables like password or api_key.",
+            description: "Identifies literal values assigned to secret-related fields; matches require review.",
             severity: Severity::Medium,
             tags: &["generic"],
-            remediation: None,
+            remediation: Some("Review the assignment locally to determine whether it is a real credential or a fixture. Rotate any exposed active credential and load its replacement from a secret store or environment variable."),
         }
     }
     fn applies_to(&self, _: &RuleFile<'_>) -> bool {
@@ -316,7 +316,7 @@ impl NativeRule for GenericSecretRule {
     ) -> Result<(), RuleError> {
         static PATTERN: OnceLock<Regex> = OnceLock::new();
         let pattern = PATTERN.get_or_init(|| Regex::new(
-            r#"(?i)(?:^|[^a-z0-9_])["']?(password|passwd|api_key|secret|token)["']?\s*[:=]\s*(?:"([^"\r\n]*)"|'([^'\r\n]*)'|([^\s,;#}]+))"#
+            r#"(?i)(?:^|[^a-z0-9_])["']?(password|passwd|api_key|secret|token)["']?\s*(?:(?::\s*(?:&(?:'[a-z_]+\s+)?)?[a-z_][a-z0-9_.]*(?:\[[^\]\r\n]*\])?\s*)?=|:)\s*(?:"([^"\r\n]*)"|'([^'\r\n]*)'|([^\s,;#}]+))"#
         ).expect("valid assignment pattern"));
         for (line_index, line) in file.content().lines().enumerate() {
             matches.checkpoint()?;
@@ -327,7 +327,15 @@ impl NativeRule for GenericSecretRule {
                 let value = (2..=4)
                     .find_map(|index| captures.get(index))
                     .expect("value capture");
+                // In source code, bare values may be references, calls, types,
+                // or operators. Only configuration/shell formats admit bare literals.
+                if captures.get(4).is_some() && !allows_bare_secret_values(file.relative_path()) {
+                    continue;
+                }
                 let text = value.as_str().trim();
+                if captures.get(4).is_some() && text.starts_with(['=', '>']) {
+                    continue;
+                }
                 if text.is_empty()
                     || matches!(
                         text.to_ascii_lowercase().as_str(),
@@ -343,6 +351,36 @@ impl NativeRule for GenericSecretRule {
         }
         Ok(())
     }
+}
+
+fn allows_bare_secret_values(relative_path: &str) -> bool {
+    let path = std::path::Path::new(relative_path);
+    let name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let extension = path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    name == ".env"
+        || name.starts_with(".env.")
+        || matches!(
+            extension.as_str(),
+            "env"
+                | "ini"
+                | "cfg"
+                | "conf"
+                | "properties"
+                | "yaml"
+                | "yml"
+                | "txt"
+                | "sh"
+                | "bash"
+                | "zsh"
+        )
 }
 
 // Columns are one-based Unicode scalar positions; end columns are exclusive.
@@ -538,6 +576,63 @@ mod tests {
     }
 
     #[test]
+    fn generic_rule_ignores_python_expressions_and_annotations() {
+        let content = r#"
+def auth(password: str, token: Optional[str]):
+    self.password = password
+    token = get_token()
+    password = config.get("password")
+    secret = os.environ["SECRET"]
+    password: str
+    return self.password == other.password
+password == "fixture-only"
+password => "fixture-only"
+"#;
+        let outcome =
+            NativeScanner::default_scanner().scan_file(&RuleFile::new("auth.py", content), &mut 0);
+        assert!(outcome.findings.is_empty());
+    }
+
+    #[test]
+    fn generic_rule_keeps_source_literals_and_typed_assignments() {
+        let content = "password = 'fixture-only'\napi_key: str = \"fixture-only\"\nconfig = {'token': 'fixture-only'}\nauth(password='fixture-only')";
+        let outcome =
+            NativeScanner::default_scanner().scan_file(&RuleFile::new("auth.py", content), &mut 0);
+        assert_eq!(outcome.findings.len(), 4);
+        assert_eq!(
+            outcome
+                .findings
+                .iter()
+                .map(|f| f.location.start_line.unwrap())
+                .collect::<Vec<_>>(),
+            vec![1, 2, 3, 4]
+        );
+        assert!(!serde_json::to_string(&outcome.findings)
+            .unwrap()
+            .contains("fixture-only"));
+    }
+
+    #[test]
+    fn generic_rule_preserves_bare_configuration_values() {
+        for path in [
+            ".env",
+            ".env.local",
+            "settings.ini",
+            "config.yaml",
+            "setup.sh",
+        ] {
+            let outcome = NativeScanner::default_scanner().scan_file(
+                &RuleFile::new(
+                    path,
+                    "password=fixture-only\ntoken=${TOKEN}\nsecret=placeholder",
+                ),
+                &mut 0,
+            );
+            assert_eq!(outcome.findings.len(), 1, "{path}");
+        }
+    }
+
+    #[test]
     fn private_markers_use_known_key_labels() {
         let scanner = NativeScanner::default_scanner();
         let file = RuleFile::new("key.pem", "-----BEGIN UNKNOWN PRIVATE KEY-----\n-----BEGIN PUBLIC KEY-----\n-----BEGIN OPENSSH PRIVATE KEY-----");
@@ -564,7 +659,7 @@ mod tests {
     #[test]
     fn default_rules_still_detect_secrets_in_local_scripts() {
         let scanner = NativeScanner::default_scanner();
-        let content = "-----BEGIN PRIVATE KEY-----\nAKIA0123456789ABCDEF\npassword=fixture-only";
+        let content = "-----BEGIN PRIVATE KEY-----\nAKIA0123456789ABCDEF\n$password='fixture-only'";
         let file = RuleFile::new("scripts/configure.ps1", content);
         let mut sequence = 0;
 

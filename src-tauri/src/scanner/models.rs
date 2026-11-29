@@ -69,6 +69,8 @@ pub struct ScanIssue {
 #[serde(rename_all = "camelCase")]
 pub struct CoverageSummary {
     pub resource_limit_reached: bool,
+    pub inspected_entries: u64,
+    pub unsupported_entries: u64,
     pub discovered_files: u64,
     pub eligible_files: u64,
     pub selected_files: u64,
@@ -76,6 +78,7 @@ pub struct CoverageSummary {
     pub selected_bytes: u64,
     pub skipped_by_policy: u64,
     pub excluded_vcs_entries: u64,
+    pub excluded_dependency_directories: u64,
     pub skipped_symlinks: u64,
     pub skipped_oversized: u64,
     pub unreadable_files: u64,

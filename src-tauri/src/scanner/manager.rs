@@ -152,8 +152,9 @@ impl ScanManager {
             0,
         ));
 
-        let mut outcome = discovery::discover(
+        let mut outcome = discovery::discover_open_root(
             &handle.target.canonical_path,
+            &handle.target.root,
             self.limits,
             &handle.cancellation,
             |coverage| {
@@ -635,6 +636,34 @@ mod tests {
             name,
             id
         ))
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn replacing_root_after_start_cannot_hide_original_findings() {
+        let fixture = tempfile::tempdir().unwrap();
+        let root = fixture.path().join("repo");
+        fs::create_dir(&root).unwrap();
+        fs::write(root.join("id_rsa"), "-----BEGIN RSA PRIVATE KEY-----").unwrap();
+        let manager = ScanManager::default();
+        let handle = manager
+            .start(ScanRequest {
+                target_path: root.display().to_string(),
+                scanner_ids: None,
+                include_paths: None,
+                exclude_paths: None,
+            })
+            .unwrap();
+        let id = handle.started.scan_id;
+        fs::rename(&root, fixture.path().join("original")).unwrap();
+        fs::create_dir(&root).unwrap();
+        fs::write(root.join("clean.py"), "print('hello')").unwrap();
+        manager.run(handle, &NoopScanObserver, None);
+        let result = manager.result(id).unwrap();
+        assert_eq!(result.findings.len(), 1);
+        assert_eq!(result.findings[0].location.relative_path, "id_rsa");
+        assert_eq!(result.coverage.native_processed_files, 1);
+        assert_eq!(result.status, ScanStatus::Completed);
     }
 
     #[test]
