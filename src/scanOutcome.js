@@ -18,32 +18,47 @@ export async function waitForResult(scanId, fetchResult, wait, isCurrent) {
   return null
 }
 
-export function describeOutcome(result) {
+// Share one classification between the outcome copy and its visual treatment.
+export function classifyOutcome(result) {
   switch (result.status) {
     case 'cancelled':
-      return 'Scan cancelled. Results cover only work completed before cancellation.'
     case 'partial':
-      return 'Partial scan. Some checks or files were not completed.'
     case 'failed':
-      return 'Scan failed. No reliable conclusion is available.'
     case 'completed_with_issues':
-      return 'Scan finished with issues. Review the coverage before interpreting the findings.'
+      return result.status
     case 'completed':
       if (
         result.issues.length ||
         !result.scannerRuns.length ||
         result.scannerRuns.some((run) => run.status !== 'completed')
       ) {
-        return 'Scan coverage is incomplete. Review the scanner outcomes.'
+        return 'incomplete'
       }
       if (result.findings.length) {
-        return 'Scan completed with findings.'
+        return 'findings'
       }
       if (!result.coverage.nativeProcessedFiles) {
-        return 'No eligible files were checked by native rules.'
+        return 'no_files'
       }
-      return 'No findings from the checks that ran.'
+      return 'no_findings'
     default:
-      return 'Scan outcome unknown. No conclusion is available.'
+      return 'unknown'
   }
+}
+
+export function describeOutcome(result) {
+  return {
+    cancelled:
+      'Scan cancelled. Results cover only work completed before cancellation.',
+    partial: 'Partial scan. Some checks or files were not completed.',
+    failed: 'Scan failed. No reliable conclusion is available.',
+    completed_with_issues:
+      'Scan finished with warnings or errors. Review file coverage before interpreting the potential secrets.',
+    incomplete: 'Scan coverage is incomplete. Review the scanner outcomes.',
+    findings:
+      'Scan completed. Potential secrets were detected and need review.',
+    no_files: 'No eligible files were checked by native rules.',
+    no_findings: 'No potential secrets detected by the checks that ran.',
+    unknown: 'Scan outcome unknown. No conclusion is available.',
+  }[classifyOutcome(result)]
 }

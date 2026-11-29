@@ -13,7 +13,7 @@ const complete = {
 test('zero findings is scoped to checks that ran', () => {
   assert.equal(
     describeOutcome(complete),
-    'No findings from the checks that ran.',
+    'No potential secrets detected by the checks that ran.',
   )
   assert.match(
     describeOutcome({ ...complete, coverage: { nativeProcessedFiles: 0 } }),
@@ -21,7 +21,7 @@ test('zero findings is scoped to checks that ran', () => {
   )
   assert.match(
     describeOutcome({ ...complete, findings: [{}] }),
-    /with findings/,
+    /Potential secrets were detected/,
   )
 })
 
