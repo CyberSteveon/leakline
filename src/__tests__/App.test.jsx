@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import App from '../App.jsx'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
+import { open } from '@tauri-apps/plugin-dialog'
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn() }))
 vi.mock('@tauri-apps/plugin-dialog', () => ({ open: vi.fn() }))
@@ -90,9 +91,10 @@ describe('scan lifecycle', () => {
   it('renders an authoritative completed report and releases its backend copy', async () => {
     await start()
     expect(await screen.findByRole('status')).toHaveTextContent(
-      'No findings from the checks that ran.',
+      'No potential secrets detected by the checks that ran.',
     )
-    expect(screen.getByText('gitleaks: not run')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('tab', { name: 'File coverage' }))
+    expect(screen.getByText('gitleaks: not run')).toBeVisible()
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith('dismiss_scan_result', { scanId: 7 }),
     )
@@ -104,7 +106,7 @@ describe('scan lifecycle', () => {
       finalResult = report(status)
       await start()
       expect(await screen.findByRole('status')).not.toHaveTextContent(
-        'No findings from the checks that ran.',
+        'No potential secrets detected by the checks that ran.',
       )
     },
   )
@@ -123,6 +125,48 @@ describe('scan lifecycle', () => {
       'No conclusion is available.',
     )
     expect(screen.queryByRole('status')).toBeNull()
+  })
+  it('uses the folder picker and reports picker errors without logging paths', async () => {
+    open
+      .mockResolvedValueOnce('/fixture')
+      .mockRejectedValueOnce(new Error('private error detail'))
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: 'Choose folder' }))
+    await waitFor(() =>
+      expect(
+        screen.getByRole('textbox', { name: 'Local repository directory' }),
+      ).toHaveValue('/fixture'),
+    )
+    expect(open).toHaveBeenCalledWith({ directory: true, multiple: false })
+    fireEvent.click(screen.getByRole('button', { name: 'Choose folder' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Enter a local directory path instead.',
+    )
+    expect(screen.queryByText('private error detail')).not.toBeInTheDocument()
+  })
+  it('reports native progress without treating it as a final outcome', async () => {
+    finalResult = null
+    await start()
+    await screen.findByRole('button', { name: 'Stop Scan' })
+    act(() =>
+      progressListener({
+        payload: {
+          scanId: 7,
+          phase: 'scanning_native',
+          processedFiles: 2,
+          selectedFiles: 4,
+          findingCount: 1,
+          issueCount: 0,
+        },
+      }),
+    )
+    expect(
+      screen.getByRole('progressbar', { name: 'Files checked' }),
+    ).toHaveAttribute('value', '2')
+    expect(screen.getByText(/2 \/ 4 selected files checked/)).toBeVisible()
+    expect(screen.queryByRole('status')).toBeNull()
+    finalResult = report()
+    await screen.findByRole('status')
   })
   it('ignores other scans and waits for the stored cancellation result', async () => {
     finalResult = null

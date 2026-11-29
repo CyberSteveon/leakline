@@ -2,8 +2,17 @@ import { useState, useEffect, useRef } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { open } from '@tauri-apps/plugin-dialog'
-import { Shield, Settings, Play, FileSearch, StopCircle } from 'lucide-react'
-import { describeOutcome, waitForResult } from './scanOutcome.js'
+import {
+  FolderOpen,
+  Play,
+  FileSearch,
+  StopCircle,
+  RotateCw,
+  ShieldCheck,
+} from 'lucide-react'
+import { BrandMark, GildedBar } from './Brand.jsx'
+import ScanResults from './ScanResults.jsx'
+import { waitForResult } from './scanOutcome.js'
 import './App.css'
 
 function App() {
@@ -13,8 +22,6 @@ function App() {
   const [result, setResult] = useState(null)
   const [scanError, setScanError] = useState('')
   const activeSession = useRef(null)
-  const findings = result?.findings ?? []
-  const scanSummary = result?.summary
   const busy = ['starting', 'running', 'cancelling'].includes(scanState)
 
   useEffect(() => {
@@ -112,220 +119,157 @@ function App() {
       if (selectedPath) {
         setTargetPath(selectedPath)
       }
-    } catch (error) {
-      console.error('Failed to open dialog:', error)
+    } catch {
+      setScanError(
+        'Could not open the folder picker. Enter a local directory path instead.',
+      )
     }
   }
 
   return (
-    <div className="container">
-      <div className="panel">
-        <div className="panel-header">
-          <h2>
-            <Settings size={20} /> Scanner availability
-          </h2>
-        </div>
-
-        <p>
-          Native scanning is ready. Gitleaks and Semgrep execution and
-          installation are disabled for this release while their safety controls
-          are redesigned. Existing external scanner binaries will not be run.
-        </p>
-      </div>
-
-      <div className="panel">
-        <div className="panel-header">
-          <h2>
-            <Shield size={20} /> Security Scan
-          </h2>
-        </div>
-
-        <div className="input-group">
-          <label>Local repository directory</label>
-          <div style={{ display: 'flex', gap: '1rem' }}>
+    <div className="app-shell">
+      <header>
+        <GildedBar className="app-header">
+          <BrandMark />
+          <h1>Leakline</h1>
+          <p>Local repository scanner</p>
+        </GildedBar>
+      </header>
+      <main>
+        <form
+          className="target-toolbar"
+          onSubmit={(event) => {
+            event.preventDefault()
+            if (!busy) {
+              startScan()
+            }
+          }}
+        >
+          <label htmlFor="target-path">Target</label>
+          <div className="target-input">
+            <FolderOpen size={20} aria-hidden="true" />
             <input
-              style={{ flex: 1 }}
+              id="target-path"
+              aria-label="Local repository directory"
               value={targetPath}
-              onChange={(e) => setTargetPath(e.target.value)}
+              onChange={(event) => setTargetPath(event.target.value)}
               placeholder="/path/to/your/project"
               disabled={busy}
+              spellCheck={false}
+              autoComplete="off"
+              autoCapitalize="off"
             />
-            <button className="button" onClick={handleBrowse} disabled={busy}>
-              Browse
-            </button>
-            {busy ? (
-              <button
-                className="button danger"
-                onClick={cancelScan}
-                disabled={scanState !== 'running'}
-              >
-                <StopCircle size={16} />{' '}
-                {scanState === 'cancelling'
-                  ? 'Cancellation requested…'
-                  : scanState === 'starting'
-                    ? 'Starting…'
-                    : 'Stop Scan'}
-              </button>
-            ) : (
-              <button
-                className="button"
-                onClick={startScan}
-                disabled={!targetPath}
-              >
-                <Play size={16} /> Start Scan
-              </button>
-            )}
           </div>
-        </div>
-
-        {scanError && <p role="alert">{scanError}</p>}
-        {busy && progress && (
-          <div className="progress-container">
-            <div className="progress-header">
-              <span>Scanning... ({progress.phase})</span>
+          <button type="button" onClick={handleBrowse} disabled={busy}>
+            Choose folder
+          </button>
+          {busy ? (
+            <button
+              type="button"
+              className="stop-button"
+              onClick={cancelScan}
+              disabled={scanState !== 'running'}
+            >
+              <StopCircle size={18} aria-hidden="true" />
+              {scanState === 'cancelling'
+                ? 'Cancellation requested…'
+                : scanState === 'starting'
+                  ? 'Starting…'
+                  : 'Stop Scan'}
+            </button>
+          ) : (
+            <button
+              type="submit"
+              className="primary-button"
+              disabled={!targetPath.trim()}
+            >
+              {result ? (
+                <RotateCw size={18} aria-hidden="true" />
+              ) : (
+                <Play size={18} aria-hidden="true" />
+              )}
+              {result ? 'Scan again' : 'Start Scan'}
+            </button>
+          )}
+        </form>
+        {scanError && (
+          <p className="error-banner" role="alert">
+            {scanError}
+          </p>
+        )}
+        {busy && (
+          <section className="scan-progress" aria-label="Scan progress">
+            <div className="progress-heading">
+              <h2>
+                {scanState === 'cancelling'
+                  ? 'Finishing cancellation'
+                  : 'Scanning your repository'}
+              </h2>
               <span>
-                {progress.processedFiles || 0} / {progress.selectedFiles || '?'}{' '}
-                files
+                {progress
+                  ? progress.phase.replaceAll('_', ' ')
+                  : 'Preparing scan'}
               </span>
             </div>
-            <div className="progress-bar-bg">
-              <div
-                className="progress-bar-fill"
-                style={{
-                  width: `${progress.selectedFiles ? Math.min(100, Math.round((progress.processedFiles / progress.selectedFiles) * 100)) : 0}%`,
-                }}
-              ></div>
-            </div>
-            <div className="stats-grid">
-              <div className="stat-box">
-                <div className="value">{progress.findingCount || 0}</div>
-                <div className="label">Findings</div>
-              </div>
-              <div className="stat-box">
-                <div className="value">{progress.issueCount || 0}</div>
-                <div className="label">Issues</div>
-              </div>
-            </div>
-          </div>
+            <progress
+              aria-label="Files checked"
+              max={progress?.selectedFiles || 1}
+              value={
+                progress?.phase === 'scanning_native' &&
+                progress.selectedFiles > 0
+                  ? Math.min(progress.processedFiles, progress.selectedFiles)
+                  : undefined
+              }
+            />
+            <p aria-live="polite">
+              {progress
+                ? `${progress.processedFiles.toLocaleString()} / ${progress.selectedFiles.toLocaleString()} selected files checked · ${progress.findingCount.toLocaleString()} potential secrets · ${progress.issueCount.toLocaleString()} scan warnings & errors`
+                : 'Validating the target and preparing local checks.'}
+            </p>
+            <p className="muted">
+              {scanState === 'cancelling'
+                ? 'Waiting for the scanner to return the work completed so far.'
+                : 'The final report will show potential secrets, file coverage, and any scan warnings or errors.'}
+            </p>
+          </section>
         )}
-      </div>
-
-      {result && (
-        <div className="panel">
-          <div className="panel-header">
-            <h2>
-              <FileSearch size={20} /> Findings
-            </h2>
-          </div>
-
-          <p role="status">
-            <strong>{describeOutcome(result)}</strong>
-          </p>
-          <p>Target: {result.target.displayPath}</p>
+        {result && <ScanResults key={result.scanId} result={result} />}
+        {!result && !busy && (
+          <section className="empty-state">
+            <FileSearch size={42} aria-hidden="true" />
+            <p className="eyebrow">Local first. Focused checks.</p>
+            <h2>Look closer at your code.</h2>
+            <p>
+              Choose a local repository to check for potential secrets.
+              <br />
+              Review potential secrets, file coverage, and scan warnings
+              separately.
+            </p>
+            <div className="empty-hint">
+              <ShieldCheck size={16} aria-hidden="true" /> Your files stay on
+              this machine.
+            </div>
+          </section>
+        )}
+      </main>
+      <footer className="app-footer">
+        <p>
+          <span className="footer-mark" aria-hidden="true">
+            ///
+          </span>{' '}
+          Local only <span aria-hidden="true">·</span> Native rules{' '}
+          <span aria-hidden="true">·</span> No files uploaded
+        </p>
+        <details className="scanner-availability">
+          <summary>Scanner availability</summary>
           <p>
-            Native coverage: {result.coverage.nativeProcessedFiles} of{' '}
-            {result.coverage.selectedFiles} selected files checked.{' '}
-            {result.coverage.skippedByPolicy} outside the file policy;{' '}
-            {result.coverage.excludedVcsEntries} VCS entries excluded;{' '}
-            {result.coverage.skippedSymlinks} symlinks and{' '}
-            {result.coverage.skippedOversized} oversized files skipped.
+            Native scanning is ready. Gitleaks and Semgrep execution and
+            installation are disabled for this release while their safety
+            controls are redesigned. Existing external scanner binaries will not
+            be run.
           </p>
-          <ul>
-            {['native', 'gitleaks', 'semgrep'].map((id) => {
-              const run = result.scannerRuns.find((run) => run.scannerId === id)
-              return (
-                <li key={id}>
-                  {id}: {run ? run.status.replaceAll('_', ' ') : 'not run'}
-                </li>
-              )
-            })}
-          </ul>
-          {result.issues.length > 0 && (
-            <details>
-              <summary>{result.issues.length} scan issues</summary>
-              <ul>
-                {result.issues.map((issue, i) => (
-                  <li key={i}>
-                    {issue.stage}: {issue.message} {issue.relativePath}
-                  </li>
-                ))}
-              </ul>
-            </details>
-          )}
-          <div className="stats-grid" style={{ marginBottom: '1.5rem' }}>
-            <div className="stat-box">
-              <div className="value">{scanSummary?.findingCount || 0}</div>
-              <div className="label">Total Findings</div>
-            </div>
-            <div className="stat-box">
-              <div className="value" style={{ color: 'var(--accent-red)' }}>
-                {(scanSummary?.criticalCount || 0) +
-                  (scanSummary?.highCount || 0)}
-              </div>
-              <div className="label">Critical & High</div>
-            </div>
-            <div className="stat-box">
-              <div className="value">{scanSummary?.mediumCount || 0}</div>
-              <div className="label">Medium</div>
-            </div>
-          </div>
-
-          {findings.length > 0 && (
-            <div className="table-container">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Severity</th>
-                    <th>File</th>
-                    <th>Rule / Title</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {findings.map((finding, index) => (
-                    <tr key={index}>
-                      <td>
-                        <span
-                          className={`severity-badge severity-${finding.severity}`}
-                        >
-                          {finding.severity}
-                        </span>
-                      </td>
-                      <td>
-                        <span className="code-block">
-                          {finding.location?.relativePath}
-                        </span>
-                        {finding.location?.startLine && (
-                          <span
-                            style={{
-                              marginLeft: 5,
-                              fontSize: '0.8rem',
-                              color: 'var(--text-secondary)',
-                            }}
-                          >
-                            :{finding.location.startLine}
-                          </span>
-                        )}
-                      </td>
-                      <td>
-                        <strong>{finding.ruleId}</strong>
-                        <div
-                          style={{
-                            fontSize: '0.75rem',
-                            color: 'var(--text-secondary)',
-                            marginTop: '0.25rem',
-                          }}
-                        >
-                          {finding.title}
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-      )}
+        </details>
+      </footer>
     </div>
   )
 }
