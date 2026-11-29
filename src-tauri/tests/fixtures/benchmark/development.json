@@ -3,7 +3,12 @@
     "id": "private-marker",
     "path": "key.pem",
     "content": "-----BEGIN PRIVATE KEY-----",
-    "expected": [{ "rule": "crypto.private_key", "line": 1 }]
+    "expected": [
+      {
+        "rule": "crypto.private_key",
+        "line": 1
+      }
+    ]
   },
   {
     "id": "public-marker",
@@ -15,7 +20,12 @@
     "id": "aws-token",
     "path": "config.env",
     "content": "id=AKIA0123456789ABCDEF",
-    "expected": [{ "rule": "aws.access_key", "line": 1 }]
+    "expected": [
+      {
+        "rule": "aws.access_key",
+        "line": 1
+      }
+    ]
   },
   {
     "id": "aws-prose",
@@ -33,25 +43,45 @@
     "id": "assignment",
     "path": "config.env",
     "content": "password=synthetic-fixture-only",
-    "expected": [{ "rule": "generic.secret", "line": 1 }]
+    "expected": [
+      {
+        "rule": "generic.secret",
+        "line": 1
+      }
+    ]
   },
   {
     "id": "spaced-assignment",
     "path": "config.py",
     "content": "password = 'synthetic-fixture-only'",
-    "expected": [{ "rule": "generic.secret", "line": 1 }]
+    "expected": [
+      {
+        "rule": "generic.secret",
+        "line": 1
+      }
+    ]
   },
   {
     "id": "json-assignment",
     "path": "config.json",
     "content": "{\"api_key\": \"synthetic-fixture-only\"}",
-    "expected": [{ "rule": "generic.secret", "line": 1 }]
+    "expected": [
+      {
+        "rule": "generic.secret",
+        "line": 1
+      }
+    ]
   },
   {
     "id": "unrelated-boolean",
     "path": "config.js",
-    "content": "password=synthetic-fixture-only; enabled=true",
-    "expected": [{ "rule": "generic.secret", "line": 1 }]
+    "content": "password='synthetic-fixture-only'; enabled=true",
+    "expected": [
+      {
+        "rule": "generic.secret",
+        "line": 1
+      }
+    ]
   },
   {
     "id": "boolean-value",
@@ -69,6 +99,389 @@
     "id": "line-location",
     "path": "config.env",
     "content": "name=example\npassword=synthetic-fixture-only",
-    "expected": [{ "rule": "generic.secret", "line": 2 }]
+    "expected": [
+      {
+        "rule": "generic.secret",
+        "line": 2
+      }
+    ]
+  },
+  {
+    "id": "python-expressions",
+    "path": "auth.py",
+    "content": "self.password = password\ntoken = get_token()\npassword: str\ndef auth(password: str): pass\npassword == \"fixture-only\"",
+    "expected": []
+  },
+  {
+    "id": "typed-python-literal",
+    "path": "auth.py",
+    "content": "password: str = 'fixture-only'",
+    "expected": [
+      {
+        "rule": "generic.secret",
+        "line": 1
+      }
+    ]
+  },
+  {
+    "id": "javascript-reference",
+    "path": "config.js",
+    "content": "password=credential; token=getToken()",
+    "expected": []
+  },
+  {
+    "id": "python-positive-1",
+    "path": "service.py",
+    "content": "password = 'synthetic-only-42'",
+    "expected": [
+      {
+        "rule": "generic.secret",
+        "line": 1
+      }
+    ]
+  },
+  {
+    "id": "python-positive-2",
+    "path": "service.py",
+    "content": "api_key: str = 'synthetic-only-42'",
+    "expected": [
+      {
+        "rule": "generic.secret",
+        "line": 1
+      }
+    ]
+  },
+  {
+    "id": "python-positive-3",
+    "path": "service.py",
+    "content": "client(password='synthetic-only-42')",
+    "expected": [
+      {
+        "rule": "generic.secret",
+        "line": 1
+      }
+    ]
+  },
+  {
+    "id": "python-negative-1",
+    "path": "service.py",
+    "content": "password = settings.password",
+    "expected": []
+  },
+  {
+    "id": "python-negative-2",
+    "path": "service.py",
+    "content": "token = os.getenv('TOKEN')",
+    "expected": []
+  },
+  {
+    "id": "python-negative-3",
+    "path": "service.py",
+    "content": "def authenticate(password: str, token: str): pass",
+    "expected": []
+  },
+  {
+    "id": "python-negative-4",
+    "path": "service.py",
+    "content": "return password == candidate",
+    "expected": []
+  },
+  {
+    "id": "python-negative-5",
+    "path": "service.py",
+    "content": "# password='synthetic-only-42'",
+    "expected": []
+  },
+  {
+    "id": "python-negative-6",
+    "path": "service.py",
+    "content": "password = None",
+    "expected": []
+  },
+  {
+    "id": "javascript-positive-1",
+    "path": "config.js",
+    "content": "const password = 'synthetic-only-42';",
+    "expected": [
+      {
+        "rule": "generic.secret",
+        "line": 1
+      }
+    ]
+  },
+  {
+    "id": "javascript-positive-2",
+    "path": "config.js",
+    "content": "const config = { token: 'synthetic-only-42' };",
+    "expected": [
+      {
+        "rule": "generic.secret",
+        "line": 1
+      }
+    ]
+  },
+  {
+    "id": "javascript-negative-1",
+    "path": "config.js",
+    "content": "const password = config.password;",
+    "expected": []
+  },
+  {
+    "id": "javascript-negative-2",
+    "path": "config.js",
+    "content": "const token = readToken();",
+    "expected": []
+  },
+  {
+    "id": "javascript-negative-3",
+    "path": "config.js",
+    "content": "if (password === candidate) return true;",
+    "expected": []
+  },
+  {
+    "id": "javascript-negative-4",
+    "path": "config.js",
+    "content": "// password='synthetic-only-42'",
+    "expected": []
+  },
+  {
+    "id": "typescript-positive-1",
+    "path": "settings.ts",
+    "content": "const token: string = 'synthetic-only-42';",
+    "expected": [
+      {
+        "rule": "generic.secret",
+        "line": 1
+      }
+    ]
+  },
+  {
+    "id": "typescript-positive-2",
+    "path": "settings.ts",
+    "content": "const config = { api_key: 'synthetic-only-42' };",
+    "expected": [
+      {
+        "rule": "generic.secret",
+        "line": 1
+      }
+    ]
+  },
+  {
+    "id": "typescript-negative-1",
+    "path": "settings.ts",
+    "content": "function login(password: string): void {}",
+    "expected": []
+  },
+  {
+    "id": "typescript-negative-2",
+    "path": "settings.ts",
+    "content": "const token = process.env.TOKEN;",
+    "expected": []
+  },
+  {
+    "id": "typescript-negative-3",
+    "path": "settings.ts",
+    "content": "const password: string = credential;",
+    "expected": []
+  },
+  {
+    "id": "rust-positive-1",
+    "path": "main.rs",
+    "content": "let password: &str = \"synthetic-only-42\";",
+    "expected": [
+      {
+        "rule": "generic.secret",
+        "line": 1
+      }
+    ]
+  },
+  {
+    "id": "rust-positive-2",
+    "path": "main.rs",
+    "content": "let token: &'static str = \"synthetic-only-42\";",
+    "expected": [
+      {
+        "rule": "generic.secret",
+        "line": 1
+      }
+    ]
+  },
+  {
+    "id": "rust-positive-3",
+    "path": "main.rs",
+    "content": "let config = Config { secret: \"synthetic-only-42\" };",
+    "expected": [
+      {
+        "rule": "generic.secret",
+        "line": 1
+      }
+    ]
+  },
+  {
+    "id": "rust-negative-1",
+    "path": "main.rs",
+    "content": "let password = config.password;",
+    "expected": []
+  },
+  {
+    "id": "rust-negative-2",
+    "path": "main.rs",
+    "content": "let token = load_token();",
+    "expected": []
+  },
+  {
+    "id": "rust-negative-3",
+    "path": "main.rs",
+    "content": "// password=\"synthetic-only-42\"",
+    "expected": []
+  },
+  {
+    "id": "rust-negative-4",
+    "path": "main.rs",
+    "content": "if password == candidate { return; }",
+    "expected": []
+  },
+  {
+    "id": "powershell-positive-1",
+    "path": "deploy.ps1",
+    "content": "$password = 'synthetic-only-42'",
+    "expected": [
+      {
+        "rule": "generic.secret",
+        "line": 1
+      }
+    ]
+  },
+  {
+    "id": "powershell-positive-2",
+    "path": "deploy.ps1",
+    "content": "$config = @{ token = 'synthetic-only-42' }",
+    "expected": [
+      {
+        "rule": "generic.secret",
+        "line": 1
+      }
+    ]
+  },
+  {
+    "id": "powershell-negative-1",
+    "path": "deploy.ps1",
+    "content": "$password = $env:PASSWORD",
+    "expected": []
+  },
+  {
+    "id": "powershell-negative-2",
+    "path": "deploy.ps1",
+    "content": "$token = Get-Token",
+    "expected": []
+  },
+  {
+    "id": "powershell-negative-3",
+    "path": "deploy.ps1",
+    "content": "# password='synthetic-only-42'",
+    "expected": []
+  },
+  {
+    "id": "env-positive-1",
+    "path": ".env.local",
+    "content": "password=synthetic-only-42",
+    "expected": [
+      {
+        "rule": "generic.secret",
+        "line": 1
+      }
+    ]
+  },
+  {
+    "id": "env-positive-2",
+    "path": ".env.local",
+    "content": "api_key='synthetic-only-42'",
+    "expected": [
+      {
+        "rule": "generic.secret",
+        "line": 1
+      }
+    ]
+  },
+  {
+    "id": "env-negative-1",
+    "path": ".env.local",
+    "content": "password=${PASSWORD}",
+    "expected": []
+  },
+  {
+    "id": "env-negative-2",
+    "path": ".env.local",
+    "content": "secret=placeholder",
+    "expected": []
+  },
+  {
+    "id": "env-negative-3",
+    "path": ".env.local",
+    "content": "# token=synthetic-only-42",
+    "expected": []
+  },
+  {
+    "id": "yaml-positive-1",
+    "path": "config.yaml",
+    "content": "password: synthetic-only-42",
+    "expected": [
+      {
+        "rule": "generic.secret",
+        "line": 1
+      }
+    ]
+  },
+  {
+    "id": "yaml-positive-2",
+    "path": "config.yaml",
+    "content": "token: 'synthetic-only-42'",
+    "expected": [
+      {
+        "rule": "generic.secret",
+        "line": 1
+      }
+    ]
+  },
+  {
+    "id": "yaml-negative-1",
+    "path": "config.yaml",
+    "content": "secret: null",
+    "expected": []
+  },
+  {
+    "id": "yaml-negative-2",
+    "path": "config.yaml",
+    "content": "password: '<placeholder>'",
+    "expected": []
+  },
+  {
+    "id": "yaml-negative-3",
+    "path": "config.yaml",
+    "content": "# token: synthetic-only-42",
+    "expected": []
+  },
+  {
+    "id": "json-positive-1",
+    "path": "config.json",
+    "content": "{\"password\":\"synthetic-only-42\"}",
+    "expected": [
+      {
+        "rule": "generic.secret",
+        "line": 1
+      }
+    ]
+  },
+  {
+    "id": "json-negative-1",
+    "path": "config.json",
+    "content": "{\"password\":null}",
+    "expected": []
+  },
+  {
+    "id": "json-negative-2",
+    "path": "config.json",
+    "content": "{\"secret\":\"placeholder\"}",
+    "expected": []
   }
 ]

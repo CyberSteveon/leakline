@@ -88,6 +88,11 @@ const ALLOWED_EXTENSIONS: &[&str] = &[
 
 // Exact filename matches.
 const ALLOWED_FILENAMES: &[&str] = &[
+    "id_rsa",
+    "id_dsa",
+    "id_ecdsa",
+    "id_ed25519",
+    "identity",
     ".npmrc",        // npm auth tokens
     ".yarnrc",       // yarn config
     ".htaccess",     // Apache auth rules
@@ -144,6 +149,10 @@ mod tests {
 
     #[test]
     fn accepts_case_insensitive_extensions_and_exact_filenames() {
+        for name in ["id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", "identity"] {
+            assert!(is_allowed_filename(Some(OsStr::new(name))));
+        }
+        assert!(!is_allowed_filename(Some(OsStr::new("id_unrelated"))));
         assert!(is_allowed_extension(Some(OsStr::new("RS"))));
         assert!(is_allowed_filename(Some(OsStr::new("Procfile"))));
         assert!(is_allowed_filename(Some(OsStr::new("Gemfile"))));
