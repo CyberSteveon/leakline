@@ -2,7 +2,8 @@ name: Native preview packages
 on:
   workflow_dispatch:
   push:
-    branches: [codex/release-preparation]
+    branches: [main, 'codex/**']
+  pull_request:
 permissions:
   contents: read
 jobs:
@@ -30,6 +31,11 @@ jobs:
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev libssl-dev
       - run: npm ci
+      - run: npm run format:check
+      - run: npm run lint
+      - run: npm test
+      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml --all-targets
+      - run: cargo run --locked --manifest-path src-tauri/Cargo.toml --example detection_benchmark
       - run: python scripts/test_dependency_inventory.py
       - run: python scripts/dependency_inventory.py
       - run: npm run tauri build -- --debug --bundles ${{ matrix.bundle }} --config src-tauri/tauri.preview.conf.json

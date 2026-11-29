@@ -84,11 +84,36 @@ npm run tauri dev
 
 1. **Launch the App:** Open Leakline via `npm run tauri dev` or by launching the built executable.
 2. **Check Scanner Availability:** The dashboard identifies this as a native-only release.
-3. **Select a Target:** Click the **Browse** button to open your OS's native file picker and select the project directory you want to scan.
+3. **Select a Target:** Click the **Choose folder** button to open your OS's native file picker and select the project directory you want to scan.
 4. **Scan:** Click **Start Scan**. You will see real-time progress as Leakline discovers files and processes them.
-5. **Review Results:** Once complete, review the aggregated findings in the table, categorized by severity, to locate vulnerabilities and hardcoded secrets.
+5. **Review Results:** Review **Potential secrets** for matches requiring investigation, **File coverage** for scope and exclusions, and **Scan warnings & errors** for scanner limitations. Filter potential secrets by severity or search by path, rule, or detection name; report totals remain unchanged.
 
 ---
+
+## Scan scope and limits
+
+Scans cover one local directory, including eligible untracked files and `.env`
+files; Git ignore rules do not hide files from the scanner. Nested `.git`, `.hg`,
+`.svn`, `.venv`, `venv`, and `node_modules` directories are excluded. To inspect a
+dependency directory, select it directly as the target. Exclusions are counted in
+File coverage. Symlinks are not followed, and unsupported filesystem entries,
+traversal errors, unreadable files, and invalid UTF-8 produce visible warnings or
+errors. Common extensionless SSH private-key filenames are eligible.
+
+Discovery and reads use the same open root directory handle. A scan is not an
+atomic filesystem snapshot: files can change while scanning. Native reads are
+bounded to 10 MiB per file and 1 GB total; discovery is bounded to 100,000 eligible
+files, 1,000,000 filesystem entries, and 64 directory levels. Reports are capped
+at 10,000 findings and issues, with incomplete coverage reported explicitly.
+
+The three native rules identify private-key markers, AWS access-key identifiers,
+and literal assignments to secret-related fields. They do not validate active
+credentials or perform general vulnerability analysis. Generic detection expects
+quoted literals in source code; supported configuration and shell formats also
+accept bare values. Computed values, complex language syntax, encodings, and
+obfuscated secrets may be missed. No values or source lines are retained in
+findings. See [detection evaluation](docs/detection-evaluation.md) for evidence
+and limitations.
 
 ## Project Structure
 

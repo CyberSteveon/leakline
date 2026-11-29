@@ -84,3 +84,17 @@ AD/SCCM/SAP-specific audits, broad language-aware analysis, remote scanning,
 persistent history, export, cloud services, accounts, payments, and licensing
 enforcement are outside the immediate scope. A CLI or separate core crate should
 follow an actual integration need rather than being built speculatively.
+
+## Current implementation round
+
+- Gilded Afterdark UI, native icons, explicit result terminology, severity filter,
+  and path/rule/detection search are implemented with frontend regression tests.
+- Discovery and file reads share the validated directory capability. Root-path
+  replacement has an end-to-end regression. Depth/entry limits and unsupported
+  filesystem entries are reported; common extensionless SSH keys are included.
+- The native benchmark contains 60 synthetic development cases and fails CI on
+  unexpected or missed matches. This is a regression gate, not independent
+  accuracy evidence. See [evaluation](detection-evaluation.md).
+- Preview packages are built by the three-platform workflow for review branches
+  and PRs. Interactive platform acceptance, held-out evaluation, signing, notice
+  review, and the undecided project license remain explicit release gates.
