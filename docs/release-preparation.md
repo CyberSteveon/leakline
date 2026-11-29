@@ -90,7 +90,24 @@ outcome tests, and three inventory-tool tests. The macOS debug `.app` bundle
 built with inventory resources included. A desktop automation attach timed out,
 so interactive packaged-app acceptance is **not verified** here.
 
-The first inventory collected 783 locked dependency records (528 Cargo, 255 npm).
+A previous inventory collected 783 locked dependency records (528 Cargo, 255 npm).
 98 records lack a declaration or collected notice text, including 34 npm packages
 not installed on this host. These counts describe this lock revision and host,
 not unresolved legal obligations or the number of libraries shipped in a binary.
+
+## Current review pass
+
+The preview workflow now runs on main, codex branches, pull requests, and manual
+dispatch. It tests before packaging and includes the detection regression gate.
+Artifacts remain unsigned debug previews, retained for seven days; no public
+release is created. Licensing remains undecided and adapters remain disabled.
+
+This update adds the Gilded Afterdark UI and native app icons, explicit Potential
+secrets / File coverage / Scan warnings & errors labels, severity and metadata
+filters, capability-rooted discovery, bounded traversal, special-entry warnings,
+and extensionless SSH key coverage. The development benchmark now has 60 cases.
+
+Record CI run links and reviewed commit SHAs when the branches are pushed. Do
+not substitute a successful package build for interactive installation and scan
+acceptance on Windows/macOS/Linux. The earlier evidence above is historical;
+current validation results belong to the reviewed revision.
