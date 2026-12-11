@@ -48,7 +48,11 @@ scanner/
   discovery.rs         capability-based traversal, selection, exclusions, coverage data
   limits.rs            explicit default resource limits
   policy.rs            file extension and filename allowlist
-  native.rs            native scanner and custom-rule registry
+  native/
+    mod.rs             native rule registry and synchronous execution
+    rule.rs            rule contract, typed failures and bounded matches
+    builtins.rs        built-in detection rules and their regression tests
+    normalization.rs   location/metadata conversion; no source content
   gitleaks.rs           Gitleaks adapter and JSON normalization
   semgrep.rs            Semgrep adapter and JSON normalization
   report.rs            budget accounting, summaries, status and safe diagnostics
@@ -324,6 +328,13 @@ tags, remediation, and evaluation function. The scanner, not individual rules,
 owns bounded reading, line/column calculation, cancellation checks, and error
 conversion. Rules receive a bounded, in-memory text view and return match
 locations—not raw secret values to the result model.
+
+The native implementation separates the contract (`native/rule.rs`), built-in
+rules (`native/builtins.rs`), normalization and execution. Existing imports through
+`scanner::native` remain valid. `RuleError` distinguishes `Cancelled`,
+`LimitReached` and `Failed { code, message }`; diagnostic strings cannot alter
+control flow. Failure messages and metadata remain static, and match output
+contains locations only. The default rule order and detection patterns are unchanged.
 
 Start with compiled Rust rules and reviewable unit-test fixtures. Do not start
 with downloadable rules, arbitrary user code, or a generic plugin runtime.

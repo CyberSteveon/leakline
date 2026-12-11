@@ -50,7 +50,7 @@ The script does not determine license compatibility, choose dual-license options
 or fulfill source-delivery obligations automatically. System libraries, fonts,
 icons, and toolchain/runtime components also need review outside this inventory.
 
-Current native rules are implemented in `scanner/native.rs`, with synthetic
+Current native rules are implemented in `scanner/native/builtins.rs`, with synthetic
 fixtures in this repository. No Gitleaks/Semgrep binary or external rule pack is
 bundled. Their execution, version probes, and downloads are disabled. Re-enable
 only after separate scope/privacy/process/installation and license review.
