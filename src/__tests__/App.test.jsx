@@ -60,6 +60,7 @@ beforeEach(() => {
         return finalResult
       case 'cancel_scan':
         return { scanId: 7 }
+      case 'abandon_scan':
       case 'dismiss_scan_result':
         return undefined
       default:

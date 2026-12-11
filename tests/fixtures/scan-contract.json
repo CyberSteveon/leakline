@@ -1,0 +1,126 @@
+{
+  "request": {
+    "targetPath": "/fixture",
+    "scannerIds": null,
+    "excludePaths": null,
+    "includePaths": null
+  },
+  "started": {
+    "scanId": 7,
+    "target": {
+      "displayPath": "/fixture"
+    }
+  },
+  "progress": {
+    "scanId": 7,
+    "phase": "scanning_native",
+    "discoveredFiles": 2,
+    "selectedFiles": 2,
+    "processedFiles": 1,
+    "findingCount": 1,
+    "issueCount": 1
+  },
+  "completed": {
+    "scanId": 7,
+    "status": "partial",
+    "summary": {
+      "findingCount": 1,
+      "minimalCount": 0,
+      "lowCount": 0,
+      "mediumCount": 1,
+      "highCount": 0,
+      "criticalCount": 0
+    }
+  },
+  "cancelAcknowledged": {
+    "scanId": 7
+  },
+  "commandError": {
+    "code": "scan_running",
+    "message": "The scan has not completed yet."
+  },
+  "result": {
+    "scanId": 7,
+    "target": {
+      "displayPath": "/fixture"
+    },
+    "status": "partial",
+    "startedAt": "2026-01-01T00:00:00Z",
+    "finishedAt": "2026-01-01T00:00:01Z",
+    "summary": {
+      "findingCount": 1,
+      "minimalCount": 0,
+      "lowCount": 0,
+      "mediumCount": 1,
+      "highCount": 0,
+      "criticalCount": 0
+    },
+    "coverage": {
+      "resourceLimitReached": false,
+      "inspectedEntries": 2,
+      "unsupportedEntries": 0,
+      "discoveredFiles": 2,
+      "eligibleFiles": 2,
+      "selectedFiles": 2,
+      "nativeProcessedFiles": 1,
+      "selectedBytes": 64,
+      "skippedByPolicy": 0,
+      "excludedVcsEntries": 0,
+      "excludedDependencyDirectories": 0,
+      "skippedSymlinks": 0,
+      "skippedOversized": 0,
+      "unreadableFiles": 1,
+      "traversalErrors": 0,
+      "candidateLimitReached": false
+    },
+    "scannerRuns": [
+      {
+        "scannerId": "native",
+        "status": "partial",
+        "findingsCount": 1,
+        "issuesCount": 1,
+        "durationMs": 1000
+      }
+    ],
+    "findings": [
+      {
+        "findingId": "native-1",
+        "scannerId": "native",
+        "ruleId": "test.assignment",
+        "title": "Synthetic assignment",
+        "description": "Synthetic detection metadata.",
+        "severity": "medium",
+        "location": {
+          "relativePath": "config.env",
+          "startLine": 1,
+          "startColumn": 10,
+          "endLine": 1,
+          "endColumn": 20
+        },
+        "tags": ["test"],
+        "remediation": "Review the synthetic fixture.",
+        "fingerprint": "synthetic-fingerprint"
+      }
+    ],
+    "issues": [
+      {
+        "issueId": "native:unsupported_encoding:bad.rs",
+        "stage": "native",
+        "code": "unsupported_encoding",
+        "severity": "warning",
+        "message": "File is not valid UTF-8; native rules did not scan it.",
+        "relativePath": "bad.rs",
+        "scannerId": "native"
+      }
+    ]
+  },
+  "statuses": [
+    "running",
+    "completed",
+    "completed_with_issues",
+    "partial",
+    "failed",
+    "cancelled"
+  ],
+  "severities": ["minimal", "low", "medium", "high", "critical"]
+}

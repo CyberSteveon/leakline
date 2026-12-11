@@ -1,7 +1,6 @@
-import { useState, useEffect, useRef } from 'react'
-import { invoke } from '@tauri-apps/api/core'
-import { listen } from '@tauri-apps/api/event'
-import { open } from '@tauri-apps/plugin-dialog'
+import { useState } from 'react'
+import { scanClient } from './scanClient.js'
+import { useScan } from './useScan.js'
 import {
   FolderOpen,
   Play,
@@ -12,110 +11,24 @@ import {
 } from 'lucide-react'
 import { BrandMark, GildedBar } from './Brand.jsx'
 import ScanResults from './ScanResults.jsx'
-import { waitForResult } from './scanOutcome.js'
 import './App.css'
 
-function App() {
+function App({ client = scanClient }) {
   const [targetPath, setTargetPath] = useState('')
-  const [scanState, setScanState] = useState('idle')
-  const [progress, setProgress] = useState(null)
-  const [result, setResult] = useState(null)
-  const [scanError, setScanError] = useState('')
-  const activeSession = useRef(null)
-  const busy = ['starting', 'running', 'cancelling'].includes(scanState)
-
-  useEffect(() => {
-    return () => {
-      activeSession.current = null
-    }
-  }, [])
-
-  const startScan = async () => {
-    if (!targetPath || activeSession.current) {
-      return
-    }
-    const scanSession = { id: null }
-    activeSession.current = scanSession
-    const isCurrentSession = () => activeSession.current === scanSession
-    setScanState('starting')
-    setProgress(null)
-    setResult(null)
-    setScanError('')
-    let unlisten
-    try {
-      unlisten = await listen('scan-progress', ({ payload }) => {
-        if (isCurrentSession() && payload.scanId === scanSession.id) {
-          setProgress(payload)
-        }
-      })
-      if (!isCurrentSession()) {
-        return
-      }
-      const started = await invoke('start_scan', { request: { targetPath } })
-      scanSession.id = started.scanId
-      if (!isCurrentSession()) {
-        return
-      }
-      setScanState('running')
-      const report = await waitForResult(
-        scanSession.id,
-        (scanId) => invoke('get_scan_result', { scanId }),
-        () => new Promise((resolve) => setTimeout(resolve, 400)),
-        isCurrentSession,
-      )
-      if (!isCurrentSession()) {
-        return
-      }
-      setResult(report)
-      setScanState('completed')
-      // React now owns the displayed report; release the backend copy.
-      await invoke('dismiss_scan_result', { scanId: scanSession.id }).catch(
-        () => {},
-      )
-    } catch (error) {
-      if (isCurrentSession()) {
-        setScanError(
-          scanSession.id == null
-            ? error?.message || 'Could not start scan.'
-            : 'Scan result unavailable. No conclusion is available.',
-        )
-        setScanState('error')
-      }
-    } finally {
-      unlisten?.()
-      if (isCurrentSession()) {
-        activeSession.current = null
-      }
-    }
-  }
-
-  const cancelScan = async () => {
-    const scanSession = activeSession.current
-    if (!scanSession?.id) {
-      return
-    }
-    setScanState('cancelling')
-    try {
-      await invoke('cancel_scan', { scanId: scanSession.id })
-    } catch (error) {
-      // Completion may already have won the race. Continue waiting for its result.
-      if (
-        activeSession.current === scanSession &&
-        error?.code !== 'scan_not_active'
-      ) {
-        setScanError(
-          'Cancellation was not acknowledged. Waiting for the scan result.',
-        )
-      }
-    }
-  }
+  const {
+    scanState,
+    progress,
+    result,
+    scanError,
+    busy,
+    startScan,
+    cancelScan,
+    setScanError,
+  } = useScan(client)
 
   const handleBrowse = async () => {
     try {
-      const selectedPath = await open({
-        directory: true,
-        multiple: false,
-      })
+      const selectedPath = await client.chooseDirectory()
       if (selectedPath) {
         setTargetPath(selectedPath)
       }
@@ -141,7 +54,7 @@ function App() {
           onSubmit={(event) => {
             event.preventDefault()
             if (!busy) {
-              startScan()
+              startScan(targetPath)
             }
           }}
         >
