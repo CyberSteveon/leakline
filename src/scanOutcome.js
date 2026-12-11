@@ -1,23 +1,3 @@
-// Completion events can precede start_scan's response. The stored result keyed by
-// the returned scan ID is authoritative; progress events are advisory only.
-export async function waitForResult(scanId, fetchResult, wait, isCurrent) {
-  while (isCurrent()) {
-    try {
-      const result = await fetchResult(scanId)
-      if (result?.scanId !== scanId) {
-        throw new Error('Unexpected scan result.')
-      }
-      return result
-    } catch (error) {
-      if (error?.code !== 'scan_running') {
-        throw error
-      }
-      await wait()
-    }
-  }
-  return null
-}
-
 // Share one classification between the outcome copy and its visual treatment.
 export function classifyOutcome(result) {
   switch (result.status) {

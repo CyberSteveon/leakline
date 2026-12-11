@@ -51,3 +51,17 @@ not remove files already committed, and they do not control Leakline's file
 discovery: an ignored environment file can still need scanning for secrets.
 
 For preview packages and dependency review, see [release preparation](docs/release-preparation.md).
+
+## Architecture boundaries
+
+- Keep Tauri transport in `commands.rs` and `src/scanClient.js`.
+- Keep job admission/retention in `ScanManager`; put synchronous filesystem/rule
+  execution in `ScanEngine`. Inject native rules when testing execution failures.
+- Add built-in detection behavior in `scanner/native/builtins.rs`, using the
+  location-only contract in `native/rule.rs`. Keep normalization centralized.
+- Test UI session ownership with a fake client through `useScan`; keep presentation
+  in `App` and the result view components.
+- Changes to IPC models must pass the shared fixture tests in
+  `src-tauri/tests/scan_contract.rs` and `src/__tests__/scanContract.test.jsx`.
+- Keep partial/cancelled/failed results distinguishable. Worker unwinding and
+  abandoned UI sessions must release job capacity without pretending a scan succeeded.

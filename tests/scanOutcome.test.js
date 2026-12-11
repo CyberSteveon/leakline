@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { describeOutcome, waitForResult } from '../src/scanOutcome.js'
+import { describeOutcome } from '../src/scanOutcome.js'
+import { waitForResult } from '../src/scanClient.js'
 
 const complete = {
   status: 'completed',

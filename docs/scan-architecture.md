@@ -461,6 +461,7 @@ start_scan(ScanRequest) -> ScanStarted | CommandError
 cancel_scan { scanId } -> CancelAcknowledged | CommandError
 get_scan_result { scanId } -> ScanResult | CommandError
 dismiss_scan_result { scanId } -> () | CommandError
+abandon_scan { scanId } -> ()  // idempotent cancellation plus disposal
 ```
 
 `ScanRequest` initially contains `targetPath`, requested scanner IDs, and optional
@@ -475,8 +476,10 @@ scan-progress    ScanProgress
 scan-complete    { scanId, status, summary }
 ```
 
-React subscribes once, filters by scan ID, and calls `get_scan_result` after
-completion. This avoids pushing a potentially large findings list repeatedly.
+React subscribes to progress for the active session and filters by scan ID. It
+polls `get_scan_result` every 400 ms while the backend returns `scan_running`;
+stored reports are authoritative even if completion events arrive before the start
+response. This avoids pushing a potentially large findings list repeatedly.
 Results are held in memory only until dismissed or app exit. Commands return
 structured command errors for invalid requests and manager state; scan-time
 problems appear in `ScanResult.issues`.
@@ -486,6 +489,32 @@ camelCase serde names, and versioned/forward-compatible enum values. The current
 `FindingVuln`, `ScanResult`, and `Severity` prototypes should be replaced rather
 than exposed unchanged because they do not distinguish scanner source, location
 shape, status, or failures.
+
+### Frontend ownership and contract tests
+
+`scanClient.js` owns Tauri command/event names and the directory picker.
+`useScan.js` owns a session's state, progress subscription, abortable polling,
+cancellation and result release. `App.jsx` composes the screen, while `ScanResults`
+composes the findings, coverage and issue views under `src/results/`. No additional
+state library or transport framework is involved.
+
+Unmounting invalidates the session, clears its polling timer, unsubscribes from
+progress and abandons its backend job. A start response that arrives after unmount
+is also abandoned as soon as its ID becomes known. A result-fetch failure releases
+the unwanted job. Normal cancellation still waits for and displays the backend's
+cancelled report. After successful retrieval, React owns its copy and dismisses
+the backend copy. A dismissal failure keeps the visible result and attempts
+idempotent abandonment. Cleanup errors use fixed diagnostics without paths or raw
+IPC errors. Cleanup cannot be guaranteed across a broken transport; restarting the
+app releases all in-memory jobs/results. Unmount cleanup is not a browser-unload
+acknowledgement protocol.
+
+`tests/fixtures/scan-contract.json` contains synthetic request, response, event,
+status and severity examples. `src-tauri/tests/scan_contract.rs` verifies the
+serialized Rust DTOs against it, including omitted optional request fields.
+Frontend transport and lifecycle/rendering tests consume the same fixture. Update
+both consumers deliberately when the IPC contract changes; the fixture is not a
+runtime schema validator.
 
 ## 14. Privacy and secret handling
 
