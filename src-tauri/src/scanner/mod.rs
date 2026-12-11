@@ -1,4 +1,6 @@
+mod compatibility;
 pub mod discovery;
+pub mod engine;
 pub mod gitleaks;
 pub mod limits;
 pub mod manager;

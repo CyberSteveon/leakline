@@ -45,15 +45,38 @@ scanner/
   mod.rs               scanner module declarations
   models.rs            findings, issues, progress, result DTOs
   target.rs            target validation and path-safe display helpers
-  discovery.rs         WalkDir traversal, selection, exclusions, coverage data
+  discovery.rs         capability-based traversal, selection, exclusions, coverage data
   limits.rs            explicit default resource limits
   policy.rs            file extension and filename allowlist
   native.rs            native scanner and custom-rule registry
   gitleaks.rs           Gitleaks adapter and JSON normalization
   semgrep.rs            Semgrep adapter and JSON normalization
-  report.rs             safe external scanner issues
-  manager.rs           in-memory jobs, cancellation, result lifetime
+  report.rs            budget accounting, summaries, status and safe diagnostics
+  engine.rs            synchronous native scan pipeline; receives its rules explicitly
+  compatibility.rs     disabled adapter compatibility; never launches processes
+  manager.rs           job admission, cancellation, supervision and result lifetime
 ```
+
+### Execution and job lifetime
+
+`ScanEngine` runs synchronously over a validated directory capability, injected
+`NativeScanner`, limits, cancellation flag and progress observer. It returns a
+report without touching job storage or Tauri. `ScanManager` owns job admission,
+result retention and publication. Report helpers calculate status, severity
+counts and remaining result capacity. At most one extra issue beyond the normal
+issue budget is reserved to explain truncation across discovery/evaluation.
+
+A prepared `ScanHandle` owns a lifecycle guard. Dropping it before completion,
+including during worker unwinding, releases the active target and stores a safe
+`failed` report. The Tauri task supervises the worker and logs only a fixed
+message, never its panic payload. A completed report is stored before notification,
+so a notification failure cannot overwrite success. This handles unwinding, not
+process aborts or OS termination; results remain intentionally in memory.
+
+`abandon_scan { scanId }` is an idempotent cleanup command. It cancels an active
+scan and marks its eventual result for disposal, or removes an already finished
+result. Active capacity is retained until the worker exits. Ordinary `cancel_scan`
+continues to retain partial results for review.
 
 ### Native-first, reusable core
 
@@ -177,8 +200,8 @@ Proposed initial defaults, pending approval:
 | Per external scanner runtime | 10 minutes | Request termination and return a scanner failure/timeout issue. |
 | Captured external stdout/stderr | 10 MiB per stream | Stop/terminate the process and report an output-limit failure. |
 
-Discovery streams files to native scanners rather than retaining file contents.
-Metadata may be retained only as needed for result coverage. Native rules read a
+Discovery currently collects a bounded candidate list before native evaluation.
+It retains metadata, not file contents. Native rules read a
 bounded file once, process it, and release the buffer. File reads are limited to
 the configured maximum even if filesystem metadata is inaccurate.
 

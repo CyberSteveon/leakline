@@ -41,8 +41,16 @@ pub fn start_scan(
     let started = handle.started.clone();
     let observer = TauriScanObserver { app: app.clone() };
 
-    tauri::async_runtime::spawn_blocking(move || {
-        manager.run(handle, &observer, None);
+    tauri::async_runtime::spawn(async move {
+        // The handle's drop guard publishes failure even if the worker unwinds.
+        if tauri::async_runtime::spawn_blocking(move || {
+            manager.run(handle, &observer, None);
+        })
+        .await
+        .is_err()
+        {
+            log::error!("Scan worker stopped unexpectedly.");
+        }
     });
 
     Ok(started)
@@ -70,6 +78,11 @@ pub fn dismiss_scan_result(
     scan_id: u64,
 ) -> Result<(), ScanCommandError> {
     manager.dismiss(scan_id)
+}
+
+#[tauri::command]
+pub fn abandon_scan(manager: State<'_, ScanManager>, scan_id: u64) {
+    manager.abandon(scan_id);
 }
 
 struct TauriScanObserver {

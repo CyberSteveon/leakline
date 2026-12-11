@@ -25,6 +25,7 @@ pub fn run() {
             commands::app_info,
             commands::start_scan,
             commands::cancel_scan,
+            commands::abandon_scan,
             commands::get_scan_result,
             commands::dismiss_scan_result,
             commands::get_dependency_status,
