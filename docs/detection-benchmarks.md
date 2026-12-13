@@ -12,8 +12,9 @@ An unmatched finding is a false positive; an unmatched expectation is a false
 negative. Matching consumes an expectation, so duplicate findings are penalized.
 Undefined precision or recall is printed as `n/a`, not a perfect score. Rule
 execution failures abort evaluation instead of being counted as clean scans.
-Output contains counts and rule IDs, not source text. Runtime excludes file
-discovery and is only a development measurement; it is not a product benchmark.
+Output contains counts and rule IDs, not source text. The first timing covers direct rule checks.
+The following [repository checks](detection-evaluation.md#repository-checks)
+include discovery and report separate scores for each tree size.
 
 ## Evaluation integrity
 
